@@ -832,6 +832,22 @@ describe('Bug-regression utility & validation tests', () => {
     expect(parsed!).toBeLessThanOrEqual(3000);
   });
 
+  it('rejects invalid and oversized ReDoS-style customerEmail in linear time', () => {
+    expect(() => validatePaymentRequest({
+      amount: 50000, orderId: 'o_em', customerPhone: '9876543210',
+      customerEmail: 'user@example.com',
+      callbackUrl: 'https://example.com/cb', redirectUrl: 'https://example.com/done',
+    }, 'production')).not.toThrow();
+
+    for (const bad of ['no-at.com', 'a@b', 'a@b.', 'a@.com', 'a@b@c.com', 'a b@c.com', `a@${'.'.repeat(50_000)}`]) {
+      expect(() => validatePaymentRequest({
+        amount: 50000, orderId: 'o_em', customerPhone: '9876543210',
+        customerEmail: bad,
+        callbackUrl: 'https://example.com/cb', redirectUrl: 'https://example.com/done',
+      }, 'production')).toThrow(InvalidConfigError);
+    }
+  });
+
   it('ip-guard replaceDefaults overrides built-in CIDR list', () => {
     const phonepeGuard = createPhonePeWebhookGuard({ additionalCidrs: ['10.0.0.1/32'], replaceDefaults: true });
     let allowed = false;
