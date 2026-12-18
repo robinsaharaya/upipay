@@ -7,7 +7,13 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
-## [Unreleased]
+## [1.1.0] — 2026-12-18
+
+### Added
+- **Monorepo architecture**: restructured into npm workspaces (`packages/upipay`, `packages/qr`, `examples/node-server`) with `@upipay/qr` as the zero-credential, browser-safe SSOT bundled into `upipay` (JS, CJS, and `.d.ts` — single runtime dependency `qrcode`)
+- **Deep-link & refund extensions (non-breaking)**: added optional `gpayApp` (`gpay://upi/pay?...`) and `androidIntent` (`intent://pay?...#Intent;scheme=upi;end`) to `UPIIntentLink`, and optional `callbackUrl` to `CreateRefundRequest`
+- **Repository & CI standards**: added active `main` branch protection ruleset, grouped Dependabot config, `CODEOWNERS`, PR/issue templates, `.editorconfig`, `.nvmrc`, least-privilege CI (`permissions: contents: read`), and `npm audit --omit=dev --audit-level=high`
+- **Test suite expansion**: expanded from 120 to 145 passing tests with mocked HTTP adapter tests (`packages/upipay/tests/adapters.test.ts`) and regression tests
 
 ### Fixed
 - **Paytm wire-body signature mismatch**: `createPayment()`, `checkStatus()`, and `createRefund()` now embed the exact `stableStringify(body)` string signed by the checksum directly in the HTTP JSON payload instead of re-serializing `body` in insertion order
@@ -40,7 +46,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `client.createPayment()` — initiates a hosted UPI payment session and returns a redirect URL
 - `client.checkStatus()` — queries PSP Status API to confirm final payment state; includes built-in exponential back-off (3 attempts, 1 s / 2 s / 4 s) on transient network failures
 - `client.verifyWebhook()` — authenticates PSP callbacks with HMAC-SHA256 / AES-128-CBC checksums using constant-time comparison (`crypto.timingSafeEqual`)
-- `client.createRefund()` — initiates full or partial refunds via PhonePe `/pg/v1/refund` and Paytm `/refund/apply` (updated from `/v3/order/refund` in Unreleased)
+- `client.createRefund()` — initiates full or partial refunds via PhonePe `/pg/v1/refund` and Paytm `/refund/apply` (updated from `/v3/order/refund` in 1.1.0)
 
 **UPI QR Code generation**
 - `generateUPIQR()` — NPCI-compliant PNG QR code (base64 data URL)
@@ -91,4 +97,5 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 > This is a **stable v1 release**. The public API (`UPIPay`, `generateUPIQR`, all exported types) is considered stable and will not change without a major version bump.
 
+[1.1.0]: https://github.com/robinsaharaya/upipay/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/robinsaharaya/upipay/releases/tag/v1.0.0
