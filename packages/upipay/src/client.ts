@@ -16,17 +16,18 @@ import type {
   UPIIntentLink,
   Provider,
   Environment,
-  UPIPayOptions,
   WebhookVerifyOptions,
   WebhookEvent,
   CheckStatusOptions,
   CreateRefundRequest,
+  CheckRefundStatusOptions,
   RefundResponse,
 } from './types.js';
 import { InvalidConfigError } from './errors.js';
 import { validateConfig, validatePaymentRequest, validateRefundRequest, validateOrderId } from './utils/validation.js';
 import { Logger } from './utils/logger.js';
 import { PhonePeAdapter } from './adapters/phonepe.js';
+import { PhonePeV2Adapter } from './adapters/phonepe-v2.js';
 import { PaytmAdapter } from './adapters/paytm.js';
 import { generateUPIQR, buildUPIUri, buildIntentLinks } from './upi/qr.js';
 
@@ -220,6 +221,22 @@ export class UPIPay {
   }
 
   /**
+   * Check the settled/current status of a previously initiated refund.
+   */
+  async checkRefundStatus(refundId: string, options?: CheckRefundStatusOptions): Promise<RefundResponse> {
+    if (!this.adapter.checkRefundStatus) {
+      throw new InvalidConfigError(
+        `The ${this.config.provider} adapter does not expose a refund status API in the current configuration.`,
+      );
+    }
+    validateOrderId(refundId);
+    if (options?.originalOrderId !== undefined) {
+      validateOrderId(options.originalOrderId);
+    }
+    return this.adapter.checkRefundStatus(refundId, options);
+  }
+
+  /**
    * Returns the underlying PSP adapter for advanced or provider-specific use cases.
    */
   getAdapter(): IPSPAdapter {
@@ -232,6 +249,19 @@ export class UPIPay {
     const { provider, environment, credentials, options } = config;
 
     switch (provider) {
+      case 'phonepe-v2':
+        return new PhonePeV2Adapter(
+          {
+            clientId: credentials['clientId']!,
+            clientSecret: credentials['clientSecret']!,
+            clientVersion: credentials['clientVersion']!,
+            webhookUsername: credentials['webhookUsername'],
+            webhookPassword: credentials['webhookPassword'],
+          },
+          environment,
+          options,
+        );
+
       case 'phonepe':
         return new PhonePeAdapter(
           {
@@ -255,7 +285,7 @@ export class UPIPay {
         );
 
       default:
-        throw new InvalidConfigError(`Unknown provider: ${provider as string}. Supported providers: phonepe, paytm`);
+        throw new InvalidConfigError(`Unknown provider: ${provider as string}. Supported providers: phonepe-v2, phonepe, paytm`);
     }
   }
 }

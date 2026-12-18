@@ -6,9 +6,9 @@ import { describe, it, expect } from 'vitest';
 import { hmacSha256, sha256, constantTimeEqual, isTimestampFresh, stableStringify, generatePaytmChecksum, verifyPaytmChecksum, getPaytmParamsString } from '../src/utils/crypto';
 import { maskSecrets, Logger } from '../src/utils/logger';
 import { validateConfig, validatePaymentRequest, validateRefundRequest, validateQRRequest, validateOrderId, validateSaltIndex, normalizePhoneNumber } from '../src/utils/validation';
-import { isIpInCidr, resolveIp } from '../src/utils/ip-guard';
+import { isIpInCidr, resolveIp, createPhonePeWebhookGuard, createPaytmWebhookGuard } from '../src/utils/ip-guard';
 import { sanitizePspError } from '../src/utils/sanitize';
-import { withRetry } from '../src/utils/retry';
+import { withRetry, parseRetryAfterMs } from '../src/utils/retry';
 import { PhonePeAdapter } from '../src/adapters/phonepe';
 import { PaytmAdapter } from '../src/adapters/paytm';
 import { InvalidConfigError, NetworkError } from '../src/errors';
@@ -819,5 +819,31 @@ describe('Bug-regression utility & validation tests', () => {
       throw new NetworkError('boom');
     }, { maxAttempts: 0, baseDelayMs: -50 })).rejects.toThrow(NetworkError);
     expect(calls).toBe(1);
+  });
+
+  it('parseRetryAfterMs handles delta-seconds, HTTP-date, clamping, and invalid input', () => {
+    expect(parseRetryAfterMs(null)).toBeUndefined();
+    expect(parseRetryAfterMs('invalid')).toBeUndefined();
+    expect(parseRetryAfterMs('5')).toBe(5000);
+    expect(parseRetryAfterMs('999')).toBe(30_000);
+    const future = new Date(Date.now() + 2000).toUTCString();
+    const parsed = parseRetryAfterMs(future);
+    expect(parsed).toBeDefined();
+    expect(parsed!).toBeLessThanOrEqual(3000);
+  });
+
+  it('ip-guard replaceDefaults overrides built-in CIDR list', () => {
+    const phonepeGuard = createPhonePeWebhookGuard({ additionalCidrs: ['10.0.0.1/32'], replaceDefaults: true });
+    let allowed = false;
+    let blockedStatus = 0;
+    phonepeGuard({ ip: '10.0.0.1' }, { status: c => { blockedStatus = c; return { status: () => ({} as any), send: () => {} }; }, send: () => {} }, () => { allowed = true; });
+    expect(allowed).toBe(true);
+    phonepeGuard({ ip: '163.53.76.10' }, { status: c => { blockedStatus = c; return { status: () => ({} as any), send: () => {} }; }, send: () => {} }, () => {});
+    expect(blockedStatus).toBe(403);
+
+    const paytmGuard = createPaytmWebhookGuard({ additionalCidrs: ['10.0.0.2/32'], replaceDefaults: true });
+    let paytmAllowed = false;
+    paytmGuard({ ip: '10.0.0.2' }, { status: () => ({ status: () => ({} as any), send: () => {} }), send: () => {} }, () => { paytmAllowed = true; });
+    expect(paytmAllowed).toBe(true);
   });
 });

@@ -157,9 +157,17 @@ function resolveIp(req: WebhookRequest, trustProxy: boolean): string | undefined
 export interface WebhookGuardOptions {
   /**
    * Additional CIDR ranges to allow alongside the PSP defaults.
-   * Useful for including your own staging egress IPs during QA.
+   * Useful for including your own staging egress IPs during QA or newly
+   * published PSP ranges before upgrading the SDK.
    */
   additionalCidrs?: string[];
+
+  /**
+   * When `true`, replaces the built-in PSP CIDR list with `additionalCidrs`
+   * instead of appending to it. Useful if a PSP rotates its egress IPs.
+   * @default false
+   */
+  replaceDefaults?: boolean;
 
   /**
    * Set to `true` only when your application runs behind a trusted reverse
@@ -185,28 +193,15 @@ export interface WebhookGuardOptions {
 
 // ─── Guard Factories ─────────────────────────────────────────────────
 
-/**
- * Returns an Express-compatible middleware that only passes requests
- * originating from PhonePe's published webhook egress IP ranges.
- *
- * Place this middleware **before** `express.raw()` and `verifyWebhook()`
- * so that unrecognised origins are dropped at the transport layer.
- *
- * @example
- * ```typescript
- * import { createPhonePeWebhookGuard } from 'upipay';
- *
- * const guard = createPhonePeWebhookGuard({ trustProxy: true });
- * app.post('/api/webhook', guard, express.raw({ type: '*\/*' }), handler);
- * ```
- */
-export function createPhonePeWebhookGuard(
+/** Shared middleware builder for PSP IP allowlisting (SSOT). */
+function createWebhookGuard(
+  defaultCidrs: readonly string[],
   options: WebhookGuardOptions = {},
 ): (req: WebhookRequest, res: WebhookResponse, next: NextFunction) => void {
-  const { additionalCidrs = [], trustProxy = false, onBlocked } = options;
-  const cidrs = [...PHONEPE_ALLOWED_CIDRS, ...additionalCidrs];
+  const { additionalCidrs = [], replaceDefaults = false, trustProxy = false, onBlocked } = options;
+  const cidrs = replaceDefaults ? [...additionalCidrs] : [...defaultCidrs, ...additionalCidrs];
 
-  return function phonePeWebhookGuard(req, res, next) {
+  return function webhookGuard(req, res, next) {
     const ip = resolveIp(req, trustProxy);
 
     if (ip && isAllowed(ip, cidrs)) {
@@ -224,42 +219,30 @@ export function createPhonePeWebhookGuard(
 
 /**
  * Returns an Express-compatible middleware that only passes requests
+ * originating from PhonePe's published webhook egress IP ranges.
+ *
+ * Place this middleware **before** `express.raw()` and `verifyWebhook()`
+ * so that unrecognised origins are dropped at the transport layer.
+ */
+export function createPhonePeWebhookGuard(
+  options: WebhookGuardOptions = {},
+): (req: WebhookRequest, res: WebhookResponse, next: NextFunction) => void {
+  return createWebhookGuard(PHONEPE_ALLOWED_CIDRS, options);
+}
+
+/**
+ * Returns an Express-compatible middleware that only passes requests
  * originating from Paytm's known webhook egress IP ranges.
  *
  * Paytm does not publish guaranteed static IP ranges, so this guard is
  * an optional defence-in-depth layer. Always combine it with cryptographic
  * checksum verification via `verifyWebhook()` and a `checkStatus()` call
- * for authoritative confirmation. Use `additionalCidrs` to extend the list
- * if Paytm adds new ranges.
- *
- * @example
- * ```typescript
- * import { createPaytmWebhookGuard } from 'upipay';
- *
- * const guard = createPaytmWebhookGuard({ trustProxy: true });
- * app.post('/api/webhook', guard, express.raw({ type: '*\/*' }), handler);
- * ```
+ * for authoritative confirmation.
  */
 export function createPaytmWebhookGuard(
   options: WebhookGuardOptions = {},
 ): (req: WebhookRequest, res: WebhookResponse, next: NextFunction) => void {
-  const { additionalCidrs = [], trustProxy = false, onBlocked } = options;
-  const cidrs = [...PAYTM_ALLOWED_CIDRS, ...additionalCidrs];
-
-  return function paytmWebhookGuard(req, res, next) {
-    const ip = resolveIp(req, trustProxy);
-
-    if (ip && isAllowed(ip, cidrs)) {
-      next();
-      return;
-    }
-
-    if (onBlocked) {
-      onBlocked(ip, req, res);
-    } else {
-      res.status(403).send();
-    }
-  };
+  return createWebhookGuard(PAYTM_ALLOWED_CIDRS, options);
 }
 
 // ─── Low-Level Helpers (exported for testing) ────────────────────────

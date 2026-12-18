@@ -23,7 +23,7 @@ describe('PhonePeAdapter HTTP flows', () => {
   };
 
   it('createPayment sends X-VERIFY checksum and X-IDEMPOTENCY-KEY', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify({
       success: true,
       code: 'PAYMENT_INITIATED',
       message: 'Initiated',
@@ -31,7 +31,7 @@ describe('PhonePeAdapter HTTP flows', () => {
         merchantTransactionId: 'ord_1',
         instrumentResponse: { type: 'PAY_PAGE', redirectInfo: { url: 'https://mercury.phonepe.com/pay/1', method: 'GET' } },
       },
-    }), { status: 200 }));
+    }), { status: 200 })));
     vi.stubGlobal('fetch', fetchMock);
 
     const adapter = new PhonePeAdapter(creds, 'sandbox');
@@ -51,6 +51,17 @@ describe('PhonePeAdapter HTTP flows', () => {
     expect(url).toBe('https://api-preprod.phonepe.com/apis/pg-sandbox/pg/v1/pay');
     const headers = init.headers as Record<string, string>;
     expect(headers['X-IDEMPOTENCY-KEY']).toBe('idem-123');
+
+    // Auto-generates X-IDEMPOTENCY-KEY when omitted
+    await adapter.createPayment({
+      amount: 50000,
+      orderId: 'ord_2',
+      customerPhone: '9876543210',
+      callbackUrl: 'https://example.com/cb',
+      redirectUrl: 'https://example.com/done',
+    });
+    const autoHeaders = fetchMock.mock.calls[1]![1].headers as Record<string, string>;
+    expect(autoHeaders['X-IDEMPOTENCY-KEY']).toMatch(/^[0-9a-f-]{36}$/i);
 
     const parsedBody = JSON.parse(init.body as string) as { request: string };
     const decoded = JSON.parse(Buffer.from(parsedBody.request, 'base64').toString('utf8'));
@@ -145,6 +156,22 @@ describe('PhonePeAdapter HTTP flows', () => {
     expect(res2.providerRefundId).toBe('RF1');
     const payload2 = JSON.parse(Buffer.from(JSON.parse(fetchMock.mock.calls[1]![1].body).request, 'base64').toString('utf8'));
     expect(payload2.callbackUrl).toBe('https://example.com/refund-cb');
+  });
+
+  it('checkRefundStatus polls PhonePe v1 status endpoint for refundId', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      success: true,
+      code: 'PAYMENT_SUCCESS',
+      data: { merchantTransactionId: 'ref_ok', transactionId: 'RF_TXN', amount: 5000 },
+    }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const adapter = new PhonePeAdapter(creds, 'sandbox');
+    const res = await adapter.checkRefundStatus('ref_ok', { originalOrderId: 'ord_1' });
+    expect(res.success).toBe(true);
+    expect(res.status).toBe('SUCCESS');
+    expect(res.originalOrderId).toBe('ord_1');
+    expect(res.providerRefundId).toBe('RF_TXN');
   });
 
   it('wrapError treats AbortError/ECONNRESET as NetworkError', async () => {
@@ -278,5 +305,33 @@ describe('PaytmAdapter HTTP flows & bug regressions', () => {
 
     // Missing checksum in both header arg and body must fail
     expect(adapter.verifyWebhook(new URLSearchParams(data).toString(), '').verified).toBe(false);
+  });
+
+  it('checkRefundStatus requires originalOrderId and calls /v2/refund/status with exact wire-body signature', async () => {
+    const adapter = new PaytmAdapter(creds, 'sandbox');
+    await expect(adapter.checkRefundStatus('ref_1')).rejects.toThrow(RefundError);
+
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      head: { signature: 'sig' },
+      body: {
+        resultInfo: { resultStatus: 'TXN_SUCCESS', resultCode: '10', resultMsg: 'Success' },
+        refundId: 'PR_DONE',
+        refundAmount: '50.00',
+      },
+    }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await adapter.checkRefundStatus('ref_1', { originalOrderId: 'ord_1' });
+    expect(res.success).toBe(true);
+    expect(res.status).toBe('SUCCESS');
+    expect(res.amount).toBe(5000);
+    expect(res.providerRefundId).toBe('PR_DONE');
+
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe('https://securestage.paytmpayments.com/v2/refund/status');
+    const bodyMatch = /^\{"body":(.*),"head":(\{.*\})\}$/.exec(init.body as string);
+    expect(bodyMatch).not.toBeNull();
+    const head = JSON.parse(bodyMatch![2]!) as Record<string, string>;
+    expect(verifyPaytmChecksum(bodyMatch![1]!, merchantKey, head['signature']!)).toBe(true);
   });
 });

@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg?style=flat-square)](./LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.4+-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Tests](https://img.shields.io/badge/Tests-145%20passed-brightgreen?style=flat-square)](https://github.com/robinsaharaya/upipay/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/Tests-157%20passed-brightgreen?style=flat-square)](https://github.com/robinsaharaya/upipay/actions/workflows/ci.yml)
 [![0% MDR Bank UPI](https://img.shields.io/badge/Bank%20UPI-0%25%20MDR-success?style=flat-square)](https://www.npmjs.com/package/upipay)
 [![Security](https://img.shields.io/badge/Security-Hardened-blueviolet?style=flat-square)](./SECURITY.md)
 
@@ -108,7 +108,7 @@ The Indian government mandated **0% MDR (Merchant Discount Rate)** on all standa
 
 > **Important (PhonePe PG Pricing & API v2 Update):**
 > - **Pricing (Issue #1):** Standard **bank-to-bank UPI** carries 0% MDR under current Indian government policy, and PhonePe PG currently offers ₹0 setup/AMC plus promotional zero-fee periods. However, PhonePe's standard published PG rate is **1.99% + GST**, and promotional waivers are **limited-time / subject to merchant T&Cs**. Always verify active fees in your PhonePe/Paytm merchant dashboard before going live.
-> - **API v2 Migration:** PhonePe has deprecated its v1 `saltKey`/`saltIndex` (`X-VERIFY`, `/pg/v1/*`) API in favor of **PG v2 OAuth2** (`client_id`, `client_secret`, `client_version`, `/checkout/v2/*`). This SDK's `PhonePeAdapter` currently targets the legacy v1 API.
+> - **API v2 Supported (`provider: 'phonepe-v2'`):** PhonePe deprecated its v1 `saltKey`/`saltIndex` (`X-VERIFY`, `/pg/v1/*`) API in favor of **PG v2 OAuth2** (`clientId`, `clientSecret`, `clientVersion`, `/checkout/v2/*`). **Use `provider: 'phonepe-v2'` (or `import { PhonePeV2Adapter } from 'upipay/phonepe-v2'`) for all new PhonePe merchants.** Legacy `provider: 'phonepe'` remains available for backward compatibility.
 
 PhonePe Business and Paytm Business expose **official merchant APIs** with full access to payment initiation, status checking, and webhook notifications. These APIs route transactions directly to the same underlying UPI network (NPCI) that paid aggregators connect to.
 
@@ -251,16 +251,16 @@ For pure UPI payment acceptance in India with full developer control, UPIPay is 
 | **No Middlemen** | Money flows directly: Customer Bank → NPCI → Your Bank |
 | **No Vendor Lock-in** | Open-source MIT license — switch providers or fork freely |
 | **Works Everywhere** | React, Next.js, Vue, SvelteKit, Express, NestJS, Fastify, Remix, plain Node.js |
-| **Free UPI Payments** | PhonePe Business & Paytm Business free merchant APIs |
+| **Free UPI Payments** | PhonePe PG v2 (OAuth2), PhonePe v1 (legacy), & Paytm Business |
 | **UPI QR Code** | NPCI-compliant QR accepted by ALL UPI apps — GPay, PhonePe, Paytm, BHIM |
 | **UPI Deep Links** | App intent links: `phonepe://`, `tez://`, `paytmmp://`, `upi://` |
 | **Webhook Verification** | HMAC-SHA256 + constant-time comparison — same standard as Stripe |
 | **Amount Verification** | Prevents amount-substitution attacks with `expectedAmount` option |
 | **Replay Protection** | Timestamp-based stale webhook rejection — opt-in via `enableReplayProtection: true` |
 | **Idempotency Keys** | Built-in support for PSP idempotency tokens — prevents duplicate sessions |
-| **Auto Retry** | Exponential backoff on transient network failures — built into `checkStatus` |
-| **Refunds** | Full and partial refund support for both PhonePe and Paytm |
-| **IP Allowlisting** | `createPhonePeWebhookGuard()` / `createPaytmWebhookGuard()` — blocks forged webhooks |
+| **Auto Retry** | Exponential backoff with jitter & HTTP `429 Retry-After` handling |
+| **Refunds** | Full/partial refunds + `checkRefundStatus()` for PhonePe v2, v1, & Paytm |
+| **IP Allowlisting** | `createPhonePeWebhookGuard()` / `createPaytmWebhookGuard()` (with `replaceDefaults`) |
 | **TypeScript + JavaScript** | Full types, JSDoc, autocomplete in VS Code / WebStorm |
 | **ESM + CommonJS** | Works with `import` and `require` — any bundler or build tool |
 | **Minimal Footprint** | Only `qrcode` dependency — zero supply chain risk |
@@ -311,7 +311,38 @@ const links = buildIntentLinks(qr.upiUri);
 > [!CAUTION]
 > **QR-Only Flow = No Automated Verification.** Raw UPI QR codes have no webhook or status API — there is no server-side way to automatically confirm a payment. Do not ship products or credit wallets based solely on a QR scan. Verify payment manually via your bank SMS or portal. For fully automated payment confirmation, use the PSP flow below.
 
-### 2. Full Payment Flow with PhonePe Business (Free)
+### 2. Full Payment Flow with PhonePe PG v2 (Recommended — OAuth2)
+
+```typescript
+import { UPIPay } from 'upipay';
+
+const client = new UPIPay({
+  provider: 'phonepe-v2',
+  environment: 'sandbox', // Change to 'production' for live payments
+  credentials: {
+    clientId: process.env.PHONEPE_CLIENT_ID!,
+    clientSecret: process.env.PHONEPE_CLIENT_SECRET!,
+    clientVersion: process.env.PHONEPE_CLIENT_VERSION ?? '1',
+    webhookUsername: process.env.PHONEPE_WEBHOOK_USERNAME!, // for verifyWebhook()
+    webhookPassword: process.env.PHONEPE_WEBHOOK_PASSWORD!, // for verifyWebhook()
+  },
+});
+
+// Create payment, verify webhook (Authorization header = SHA256(username:password)),
+// checkStatus(), createRefund(), and checkRefundStatus() all share the exact same API.
+const payment = await client.createPayment({
+  amount: 50000, // ₹500.00 in paise
+  orderId: 'order_v2_123',
+  customerPhone: '9876543210',
+  callbackUrl: 'https://yoursite.com/api/webhook',
+  redirectUrl: 'https://yoursite.com/payment-done',
+});
+
+// Poll refund status if createRefund() returns PENDING:
+const refundStatus = await client.checkRefundStatus('refund_123');
+```
+
+### 2b. Legacy PhonePe Business v1 Flow (`saltKey` / `saltIndex`)
 
 This is the production approach for e-commerce, SaaS, and any app that needs automatic payment confirmation:
 
@@ -450,7 +481,14 @@ Never hardcode credentials. Create a `.env` file in your project root:
 # .env — NEVER commit this file to Git
 # Add .env to your .gitignore
 
-# PhonePe Business (get from business.phonepe.com → Developer Settings)
+# PhonePe PG v2 OAuth2 (recommended for all new PhonePe merchants)
+PHONEPE_CLIENT_ID=YOUR_CLIENT_ID_HERE
+PHONEPE_CLIENT_SECRET=YOUR_CLIENT_SECRET_HERE
+PHONEPE_CLIENT_VERSION=1
+PHONEPE_WEBHOOK_USERNAME=YOUR_WEBHOOK_USERNAME_HERE
+PHONEPE_WEBHOOK_PASSWORD=YOUR_WEBHOOK_PASSWORD_HERE
+
+# PhonePe Business v1 legacy (get from business.phonepe.com → Developer Settings)
 PHONEPE_MERCHANT_ID=YOUR_MERCHANT_ID_HERE
 PHONEPE_SALT_KEY=YOUR_SALT_KEY_HERE
 PHONEPE_SALT_INDEX=1
@@ -635,19 +673,25 @@ const refund = await client.createRefund({
 ```
 
 > [!NOTE]
-> Refund status is often `PENDING` on first response. Poll `client.checkStatus()` or listen for a refund webhook to determine the final settled state.
+> Refund status is often `PENDING` on first response. Poll `client.checkRefundStatus(refundId, { originalOrderId })` (pass `originalOrderId` for Paytm) or listen for a refund webhook to determine the final settled state.
 
 ### Full Configuration Options
 
 ```typescript
 const client = new UPIPay({
-  provider:    'phonepe',      // 'phonepe' | 'paytm'
+  provider:    'phonepe-v2',   // 'phonepe-v2' (recommended) | 'phonepe' (legacy) | 'paytm'
   environment: 'sandbox',      // 'sandbox' | 'production'
   credentials: {
-    // PhonePe:
-    merchantId: '...',
-    saltKey:    '...',
-    saltIndex:  '1',
+    // PhonePe PG v2 (recommended):
+    clientId:        '...',
+    clientSecret:    '...',
+    clientVersion:   '1',
+    webhookUsername: '...',    // optional — required for verifyWebhook()
+    webhookPassword: '...',    // optional — required for verifyWebhook()
+    // PhonePe v1 (legacy):
+    // merchantId: '...',
+    // saltKey:    '...',
+    // saltIndex:  '1',
     // Paytm:
     // merchantId:  '...',
     // merchantKey: '...',
@@ -1338,18 +1382,19 @@ upipay/
 │       │   ├── interfaces/
 │       │   │   └── psp-adapter.ts
 │       │   ├── adapters/
-│       │   │   ├── phonepe.ts # PhonePe Business adapter (legacy v1)
-│       │   │   └── paytm.ts   # Paytm Business adapter
+│       │   │   ├── phonepe-v2.ts # PhonePe PG v2 OAuth2 adapter (recommended)
+│       │   │   ├── phonepe.ts    # PhonePe Business adapter (legacy v1)
+│       │   │   └── paytm.ts      # Paytm Business adapter
 │       │   ├── upi/
 │       │   │   └── qr.ts     # Re-export of @upipay/qr (preserves upipay/qr subpath)
 │       │   └── utils/        # crypto, currency, ip-guard, logger, retry, sanitize, validation
-│       └── tests/            # Client, mocked HTTP adapter, and security tests
+│       └── tests/            # Client, mocked HTTP adapter (v1, v2, Paytm), and security tests (157 total)
 ├── examples/
 │   └── node-server/          # Type-checked zero-dependency Node HTTP server example
-├── tsconfig.base.json        # Shared strict TypeScript compiler options
-├── vitest.config.ts          # Monorepo-wide test runner
+├── tsconfig.base.json        # Shared strict TypeScript compiler options (noUnusedLocals/Parameters)
+├── vitest.config.ts          # Monorepo-wide test runner with coverage thresholds
 ├── .editorconfig / .nvmrc    # Editor and Node version standards
-├── .github/                  # CI matrix, Dependabot, CODEOWNERS, PR & issue templates
+├── .github/                  # CI matrix, CodeQL SAST, Dependabot, CODEOWNERS, PR & issue templates
 ├── SECURITY.md               # Security policy and vulnerability reporting
 └── CONTRIBUTING.md           # Contribution guide
 ```

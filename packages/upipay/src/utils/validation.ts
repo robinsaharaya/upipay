@@ -10,10 +10,11 @@ import { InvalidConfigError } from '../errors.js';
 
 export { validateOrderId, validateQRRequest };
 
-const VALID_PROVIDERS: ReadonlySet<Provider> = new Set(['phonepe', 'paytm']);
+const VALID_PROVIDERS: ReadonlySet<Provider> = new Set(['phonepe', 'phonepe-v2', 'paytm']);
 
 const REQUIRED_CREDENTIALS: Record<Provider, readonly string[]> = {
   phonepe: ['merchantId', 'saltKey', 'saltIndex'],
+  'phonepe-v2': ['clientId', 'clientSecret', 'clientVersion'],
   paytm: ['merchantId', 'merchantKey'],
 };
 

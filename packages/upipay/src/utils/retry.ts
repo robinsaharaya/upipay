@@ -1,57 +1,62 @@
 // ============================================================================
 // UPIPay — Transient Network Failure Recovery
 // ============================================================================
-// Provides a configurable retry wrapper with exponential back-off for
-// outbound calls to PSP Status and Refund endpoints.
-//
-// Any error that is an instance of UPIPayError and has isRetriable === true
-// will be retried — this covers both NetworkError (connection-level failures)
-// and PaymentError with HTTP 5xx responses from the upstream PSP.
-// Business-logic errors (amount mismatches, invalid order IDs, etc.) have
-// isRetriable === false and propagate immediately without further attempts.
-//
-// Default behaviour: up to 3 attempts with delays of 1 s → 2 s → 4 s.
+// Provides a configurable retry wrapper with exponential back-off and equal
+// jitter for outbound PSP API calls. Also parses HTTP `Retry-After` headers
+// for safe 429 rate-limit handling.
 
 import { UPIPayError } from '../errors.js';
+
+/** Hard ceiling for honoring upstream `Retry-After` delays (30 seconds). */
+const MAX_RETRY_AFTER_MS = 30_000;
 
 export interface RetryOptions {
   /**
    * Total number of attempts including the initial call.
-   * A value of 1 means no retries — the call is made once and the result
-   * (success or failure) is returned to the caller immediately.
    * @default 3
    */
   maxAttempts?: number;
 
   /**
    * Base delay in milliseconds for the first retry.
-   * Each subsequent delay doubles: baseDelayMs, baseDelayMs * 2, …
+   * Subsequent delays double: baseDelayMs, baseDelayMs * 2, …
    * @default 1000
    */
   baseDelayMs?: number;
+
+  /**
+   * Apply bounded equal jitter (`0.5 * delay .. delay`) to avoid synchronized
+   * retry storms during upstream PSP outages.
+   * @default true
+   */
+  jitter?: boolean;
 }
 
 /**
- * Executes `fn` and, on retriable network failures, re-attempts up to
- * `maxAttempts - 1` additional times with exponential back-off between each.
- *
- * Non-retriable errors are re-thrown immediately on the first occurrence.
- *
- * @param fn      - Async factory producing the desired result.
- * @param options - Optional retry behaviour overrides.
- * @returns       The resolved value of `fn()` on the first successful attempt.
- *
- * @example
- * ```typescript
- * const status = await withRetry(
- *   () => this.fetchStatus(orderId),
- *   { maxAttempts: 3, baseDelayMs: 1000 },
- * );
- * ```
+ * Parse an HTTP `Retry-After` header (delta-seconds or HTTP-date) into ms.
+ * Returns `undefined` when absent or unparseable, and clamps to `[0, 30000]`.
+ */
+export function parseRetryAfterMs(headerValue: string | null | undefined): number | undefined {
+  if (!headerValue) return undefined;
+  const trimmed = headerValue.trim();
+  if (/^\d+$/.test(trimmed)) {
+    return Math.min(Number(trimmed) * 1000, MAX_RETRY_AFTER_MS);
+  }
+  const dateMs = Date.parse(trimmed);
+  if (!Number.isNaN(dateMs)) {
+    return Math.min(Math.max(0, dateMs - Date.now()), MAX_RETRY_AFTER_MS);
+  }
+  return undefined;
+}
+
+/**
+ * Executes `fn` and, on retriable failures, re-attempts up to
+ * `maxAttempts - 1` additional times with exponential back-off and jitter.
  */
 export async function withRetry<T>(fn: () => Promise<T>, options: RetryOptions = {}): Promise<T> {
   const maxAttempts = Math.max(1, Number.isFinite(options.maxAttempts) ? Math.floor(options.maxAttempts!) : 3);
   const baseDelayMs = Math.max(0, Number.isFinite(options.baseDelayMs) ? options.baseDelayMs! : 1000);
+  const useJitter = options.jitter ?? true;
 
   let attempt = 0;
 
@@ -66,7 +71,12 @@ export async function withRetry<T>(fn: () => Promise<T>, options: RetryOptions =
         throw err;
       }
 
-      const delay = baseDelayMs * Math.pow(2, attempt - 1);
+      let delay = baseDelayMs * Math.pow(2, attempt - 1);
+      if (err instanceof UPIPayError && err.retryAfterMs !== undefined && Number.isFinite(err.retryAfterMs)) {
+        delay = Math.min(Math.max(0, err.retryAfterMs), MAX_RETRY_AFTER_MS);
+      } else if (useJitter && delay > 0) {
+        delay = delay * (0.5 + Math.random() * 0.5);
+      }
       await sleep(delay);
     }
   }

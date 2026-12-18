@@ -7,6 +7,18 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [1.2.0] — 2026-12-18
+
+### Added
+- **`PhonePeV2Adapter` (`upipay/phonepe-v2` & `provider: 'phonepe-v2'`)**: official PhonePe PG v2 OAuth2 Standard Checkout API (`/v1/oauth/token` + `identity-manager`, `/checkout/v2/pay`, `/checkout/v2/order/{id}/status`, `/payments/v2/refund`, `/payments/v2/refund/{id}/status`, and constant-time `Authorization: SHA256(username:password)` webhook verification) with token caching, concurrent-request deduplication, and single retry on HTTP `401`
+- **`checkRefundStatus()`**: added to `IPSPAdapter`, `UPIPay`, `PhonePeV2Adapter`, `PhonePeAdapter` (v1), and `PaytmAdapter` (`/v2/refund/status`)
+- **Retry jitter & HTTP `429` handling**: `withRetry()` now applies bounded equal jitter by default and honors clamped `Retry-After` headers via `parseRetryAfterMs()`; errors now carry optional `statusCode`, `providerCode`, and `retryAfterMs`
+- **Auto `idempotencyKey` on PhonePe v1**: generates a UUID `X-IDEMPOTENCY-KEY` when callers omit it
+- **IP guard `replaceDefaults`**: allows swapping built-in PSP CIDR lists without rebuilding the SDK
+- **CodeQL SAST & coverage gates**: added `.github/workflows/codeql.yml` and `@vitest/coverage-v8` threshold enforcement in CI
+
+---
+
 ## [1.1.0] — 2026-12-18
 
 ### Added
@@ -97,5 +109,6 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 > This is a **stable v1 release**. The public API (`UPIPay`, `generateUPIQR`, all exported types) is considered stable and will not change without a major version bump.
 
+[1.2.0]: https://github.com/robinsaharaya/upipay/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/robinsaharaya/upipay/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/robinsaharaya/upipay/releases/tag/v1.0.0

@@ -1,6 +1,6 @@
 {
   "name": "upipay",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Accept UPI payments in Node.js for free. Zero commission. Works with PhonePe Business & Paytm Business APIs. Includes UPI QR code generation, webhook verification, and payment status checks. TypeScript-first, production-ready.",
   "author": "Robin Saharaya <robinsaharaya@gmail.com> (https://github.com/robinsaharaya)",
   "license": "MIT",
@@ -18,6 +18,11 @@
       "types": "./dist/adapters/phonepe.d.ts",
       "import": "./dist/adapters/phonepe.js",
       "require": "./dist/adapters/phonepe.cjs"
+    },
+    "./phonepe-v2": {
+      "types": "./dist/adapters/phonepe-v2.d.ts",
+      "import": "./dist/adapters/phonepe-v2.js",
+      "require": "./dist/adapters/phonepe-v2.cjs"
     },
     "./paytm": {
       "types": "./dist/adapters/paytm.d.ts",
@@ -90,7 +95,7 @@
   "devDependencies": {
     "@types/node": "^20.19.43",
     "@types/qrcode": "^1.5.5",
-    "@upipay/qr": "1.1.0"
+    "@upipay/qr": "1.2.0"
   },
   "repository": {
     "type": "git",
