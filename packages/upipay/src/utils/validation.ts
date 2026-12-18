@@ -116,9 +116,11 @@ export function validatePaymentRequest(req: CreatePaymentRequest, env: Environme
   validateUrl(req.callbackUrl, 'callbackUrl', env);
   validateUrl(req.redirectUrl, 'redirectUrl', env);
 
-  // Email validation (if provided)
-  if (req.customerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(req.customerEmail)) {
-    throw new InvalidConfigError('customerEmail is not a valid email address');
+  // Email validation (if provided) — linear-time check to prevent polynomial ReDoS
+  if (req.customerEmail !== undefined && req.customerEmail !== '') {
+    if (typeof req.customerEmail !== 'string' || !isValidEmail(req.customerEmail)) {
+      throw new InvalidConfigError('customerEmail is not a valid email address');
+    }
   }
 }
 
@@ -145,6 +147,16 @@ export function validateRefundRequest(req: CreateRefundRequest, env: Environment
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────
+
+/** Linear-time email syntax check (immune to ReDoS, enforces RFC 5321 254-char cap). */
+function isValidEmail(email: string): boolean {
+  if (email.length > 254 || /\s/.test(email)) return false;
+  const at = email.indexOf('@');
+  if (at <= 0 || at !== email.lastIndexOf('@')) return false;
+  const domain = email.slice(at + 1);
+  const dot = domain.lastIndexOf('.');
+  return dot > 0 && dot < domain.length - 1;
+}
 
 /** Validate a URL — blocks dangerous/non-HTTP schemes and enforces HTTPS in production */
 function validateUrl(url: string, fieldName: string, env: Environment): void {
