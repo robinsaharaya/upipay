@@ -4,18 +4,19 @@
 
 ### The Zero-Commission UPI Payment Gateway — No Middlemen. No Fees. Direct to Your Bank.
 
+[![CI](https://github.com/robinsaharaya/upipay/actions/workflows/ci.yml/badge.svg)](https://github.com/robinsaharaya/upipay/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/upipay?style=flat-square&color=CB3837)](https://www.npmjs.com/package/upipay)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg?style=flat-square)](https://opensource.org/licenses/MIT)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg?style=flat-square)](./LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.4+-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![JavaScript](https://img.shields.io/badge/JavaScript-ES2020+-F7DF1E?style=flat-square&logo=javascript&logoColor=black)](https://developer.mozilla.org/en-US/docs/Web/JavaScript)
-[![Tests](https://img.shields.io/badge/Tests-145%20passed-brightgreen?style=flat-square)](https://github.com/robinsaharaya/upipay)
-[![Zero Commission](https://img.shields.io/badge/Commission-₹0%20Forever-success?style=flat-square)](https://www.npmjs.com/package/upipay)
+[![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Tests](https://img.shields.io/badge/Tests-145%20passed-brightgreen?style=flat-square)](https://github.com/robinsaharaya/upipay/actions/workflows/ci.yml)
+[![0% MDR Bank UPI](https://img.shields.io/badge/Bank%20UPI-0%25%20MDR-success?style=flat-square)](https://www.npmjs.com/package/upipay)
 [![Security](https://img.shields.io/badge/Security-Hardened-blueviolet?style=flat-square)](./SECURITY.md)
 
 **Accept UPI payments in any JavaScript or TypeScript app — React, Next.js, Express, Vue, SvelteKit, NestJS, or plain Node.js.**
-**₹0 per transaction. No commission. No middlemen. Direct bank settlement. Forever.**
+**Direct bank settlement via NPCI. 0% MDR on standard bank-to-bank UPI. No proprietary SDK lock-in.**
 
-[Quick Start](#quick-start) · [No Middleman Explained](#no-middleman-explained) · [vs Razorpay / Stripe](#upipay-vs-razorpay-vs-stripe-vs-cashfree) · [API Reference](#api-reference) · [Security](#security) · [Examples](#complete-integration-examples) · [FAQ](#frequently-asked-questions) · [Contributing](./CONTRIBUTING.md)
+[Quick Start](#quick-start) · [No Middleman Explained](#no-middleman-explained) · [vs Razorpay / Stripe](#upipay-vs-razorpay-vs-stripe-vs-cashfree) · [API Reference](#api-reference) · [Security](#security) · [Examples](#complete-expressjs-integration-example) · [FAQ](#frequently-asked-questions) · [Contributing](./CONTRIBUTING.md)
 
 </div>
 
@@ -33,7 +34,7 @@
 8. [Environment Variables Setup](#environment-variables-setup)
 9. [API Reference](#api-reference)
    - [`generateUPIQR`](#generateupiqrrequest--upi-qr-code)
-   - [`buildUPIUri`](#buildupirirequest--upi-payment-link)
+   - [`buildUPIUri`](#buildupiurirequest--upi-payment-link)
    - [`buildIntentLinks`](#buildintentlinksupiuri--app-deep-links)
    - [`client.createPayment`](#clientcreatepaymentrequest--initiate-psp-payment)
    - [`client.checkStatus`](#clientcheckstatusorderid-options--confirm-payment-status)
@@ -41,7 +42,7 @@
    - [`client.createRefund`](#clientcreaterefundrequest--initiate-refund)
    - [Full Config Options](#full-configuration-options)
 10. [Security](#security)
-11. [Complete Integration Examples](#complete-integration-examples)
+11. [Complete Integration Examples](#complete-expressjs-integration-example)
     - [Express.js](#complete-expressjs-integration-example)
     - [Next.js App Router](#full-stack-example--nextjs-app-router)
     - [Fastify](#fastify-integration)
@@ -66,7 +67,7 @@ upi deep link generator, bhim upi integration, accept upi react nextjs, upi paym
 phonepe business api, paytm business api, upi sdk javascript, upipay npm, accept upi without razorpay,
 free payment gateway india website, upi payment nextjs, upi payment react, open payment gateway india,
 how to accept upi payment without razorpay, upi payment integration nodejs, zero mdr upi payment gateway,
-no commission payment gateway india, direct upi payment bank, upi payment free india 2024,
+no commission payment gateway india, direct upi payment bank, upi payment free india,
 phonepe merchant api free, paytm merchant api free, npci upi specification, upi payment sdk,
 razorpay alternative free india, cashfree alternative free, payu alternative free india
 -->
@@ -75,7 +76,7 @@ razorpay alternative free india, cashfree alternative free, payu alternative fre
 
 UPIPay is a **free, open-source Node.js SDK** that lets you accept UPI payments directly into your bank account — bypassing all paid payment aggregators like Razorpay, Cashfree, PayU, or Stripe.
 
-It works by directly integrating with the free merchant APIs provided by **PhonePe Business** and **Paytm Business** — both of which are legally required to offer 0% commission on UPI transactions under the Government of India's 2020 mandate. UPIPay wraps these APIs into a clean, TypeScript-first developer experience with production-grade security.
+It works by directly integrating with the official merchant APIs provided by **PhonePe Business** and **Paytm Business** — alongside a standalone zero-credential NPCI UPI QR / intent module (`@upipay/qr` / `upipay/qr`). Standard bank-to-bank UPI transactions currently carry 0% MDR under Indian government policy (check your merchant dashboard for active PG promotional terms and fees on non-standard instruments). UPIPay wraps these APIs into a clean, TypeScript-first developer experience with production-grade security.
 
 ```
 Without UPIPay:   Customer → Razorpay (takes 2%) → Your Bank
@@ -101,7 +102,7 @@ On ₹1,00,000 in monthly sales, you lose **₹2,000–₹3,000 every month** �
 
 The Indian government mandated **0% MDR (Merchant Discount Rate)** on all standard bank-to-bank UPI transactions in January 2020. This means:
 
-> PhonePe, Paytm, Google Pay, and every UPI-enabled bank are **legally prohibited from charging merchants** for standard bank-to-bank UPI transactions.
+> Under current Indian government policy, standard **bank-to-bank UPI** transactions carry 0% MDR. Always verify active payment-gateway fee terms (including promotional periods and non-standard instruments) inside your PhonePe or Paytm merchant dashboard.
 
 *Note on PPI / Credit Cards:* Under NPCI guidelines, transactions paid via **Prepaid Payment Instruments (PPI)** like digital wallets (e.g. Paytm Wallet, PhonePe Wallet) or **Credit Cards linked to UPI** may attract interchange fees (typically 0.5%–1.1% for transactions above ₹2,000). Standard bank-account-based UPI transfers remain 100% free of charge for all amounts.
 
@@ -185,7 +186,7 @@ UPIPay is an **open payment gateway** — open-source, free to use, no vendor lo
 
 ### How This Is Legally Possible
 
-The Indian government mandates **0% MDR (Merchant Discount Rate)** on all UPI transactions since 2020. PhonePe Business and Paytm Business are required to offer **free** merchant accounts with full API access. UPIPay is a **library** (sometimes called an SDK — a Software Development Kit) that wraps these free, official APIs into a secure, TypeScript-first developer experience.
+Indian government policy sets **0% MDR (Merchant Discount Rate)** on standard bank-to-bank UPI transactions (since January 2020). PhonePe Business and Paytm Business offer merchant accounts with API access (always verify active pricing and API version terms in your dashboard). UPIPay is a **library** (SDK — Software Development Kit) that wraps these official APIs into a secure, TypeScript-first developer experience.
 
 > **What is an SDK?** An SDK (Software Development Kit) is a ready-to-use library that lets you integrate a service into your app without writing all the networking, security, and validation code yourself. `npm install upipay` gives you the full UPI payment toolkit in one command.
 
