@@ -22,6 +22,9 @@ export function validateOrderId(orderId: string): void {
   if (!ORDER_ID_PATTERN.test(orderId)) {
     throw new InvalidConfigError('orderId must be 1-128 characters, alphanumeric with hyphens/underscores/dots only');
   }
+  if (orderId === '.' || orderId === '..') {
+    throw new InvalidConfigError('orderId cannot be "." or ".."');
+  }
 }
 
 /** Validate a UPI QR / payment link request. Throws InvalidConfigError on invalid input. */
@@ -38,11 +41,14 @@ export function validateQRRequest(req: UPIQRRequest): void {
   if (req.name.length > 100) {
     throw new InvalidConfigError('name must be 100 characters or less');
   }
-  if (typeof req.amount !== 'number' || !Number.isFinite(req.amount) || req.amount <= 0) {
-    throw new InvalidConfigError('amount must be a positive number in rupees (e.g., 500.00)');
+  if (typeof req.amount !== 'number' || !Number.isFinite(req.amount) || req.amount < 0.01) {
+    throw new InvalidConfigError('amount must be at least ₹0.01 (e.g., 500.00)');
   }
   if (req.amount > MAX_AMOUNT_RUPEES) {
     throw new InvalidConfigError(`amount exceeds maximum of ₹${MAX_AMOUNT_RUPEES}`);
+  }
+  if (!/^\d+(\.\d{1,2})?$/.test(String(req.amount))) {
+    throw new InvalidConfigError('amount must not exceed 2 decimal places');
   }
   if (!req.orderId || typeof req.orderId !== 'string' || req.orderId.trim() === '') {
     throw new InvalidConfigError('orderId is required for transaction tracking');

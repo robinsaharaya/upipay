@@ -7,6 +7,27 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [1.3.0] — 2026-12-19
+
+### Added
+- **`buildGooglePayUPIRequest()`** in `@upipay/qr` (re-exported from `upipay` & `upipay/qr`): builds a validated, official **Google Pay API for India (`apiVersion: 2`, `type: 'UPI'`)** `PaymentDataRequest` payload (enforces 4-digit `mc`, HTTPS `referenceUrl`, valid VPA/amount/orderId)
+- Documented why Google Pay for Business India has no standalone server-to-server webhook/refund REST adapter (no dummy/mock adapter added)
+
+### Security
+- Includes the linear-time `isValidEmail()` fix (resolving CodeQL `js/polynomial-redos` alert #3) in the published npm tarball
+- **Independent security audit fixes** before release:
+  - Blocked `.` and `..` path dot-segments in `validateOrderId()` and enforced `validateOrderId()` + environment check directly inside all PSP adapters (protecting direct subpath imports)
+  - Blocked `#` fragment and ASCII control-character injection in `buildIntentLinks()` (`androidIntent`)
+  - Enforced `>= ₹0.01` and max 2 decimal places in `validateQRRequest()` (prevents `0.00` fixed-amount QRs)
+  - Hardened `maskSecrets()` / `Logger` (fully redacts secrets `< 24` chars including 16-char Paytm AES-128 keys, masks auth/token/checksum headers, breaks circular refs, prevents `__proto__` reassignment)
+  - Stripped control chars & clamped `maxLength` in `sanitizePspError()`; case-insensitive `::ffff:` unwrap in `ip-guard`; `Number.isSafeInteger` check in `rupeesToPaise()`; strict rupee-string parsing in Paytm adapter; `redirect: 'error'` on outbound PSP `fetch()` calls; fixed `PhonePeAdapter.checkStatus()` `success: status === 'SUCCESS'` and aligned `mapRefundStatus()`
+  - Fixed `PhonePeV2Adapter` OAuth2 `401` cache-race, forced refresh promise handling, `expires_at` validation, `Authorization` header precedence, and `RefundError` metadata preservation
+  - Tightened `wrapProviderError()` `fetch` check and capped `withRetry()` `maxAttempts` at 10
+  - Pinned all GitHub Actions in `ci.yml` and `codeql.yml` to immutable 40-char commit SHAs, added `--ignore-scripts` in publish job, removed `NODE_AUTH_TOKEN` from `version_check`, and quoted shell vars
+  - Added 64 KiB body cap & generic error responses in `examples/node-server/src/server.ts`
+
+---
+
 ## [1.2.0] — 2026-12-18
 
 ### Added
@@ -109,6 +130,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 > This is a **stable v1 release**. The public API (`UPIPay`, `generateUPIQR`, all exported types) is considered stable and will not change without a major version bump.
 
+[1.3.0]: https://github.com/robinsaharaya/upipay/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/robinsaharaya/upipay/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/robinsaharaya/upipay/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/robinsaharaya/upipay/releases/tag/v1.0.0

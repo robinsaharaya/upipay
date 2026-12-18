@@ -30,9 +30,9 @@ import type {
   RefundResponse,
   RefundStatus,
 } from '../types.js';
-import { PaymentError, RefundError, wrapProviderError } from '../errors.js';
+import { PaymentError, RefundError, InvalidConfigError, wrapProviderError } from '../errors.js';
 import { isTimestampFresh, getPaytmParamsString, generatePaytmChecksum, verifyPaytmChecksum, stableStringify } from '../utils/crypto.js';
-import { normalizePhoneNumber, validatePaytmMerchantKey } from '../utils/validation.js';
+import { normalizePhoneNumber, validateOrderId, validatePaytmMerchantKey } from '../utils/validation.js';
 import { Logger } from '../utils/logger.js';
 import { sanitizePspError } from '../utils/sanitize.js';
 import { withRetry, parseRetryAfterMs } from '../utils/retry.js';
@@ -76,6 +76,9 @@ export class PaytmAdapter implements IPSPAdapter {
   private readonly timeout: number;
 
   constructor(credentials: PaytmCredentials, environment: Environment, options?: UPIPayOptions) {
+    if (!Object.prototype.hasOwnProperty.call(BASE_URLS, environment)) {
+      throw new InvalidConfigError(`Invalid environment "${String(environment)}". Must be: sandbox, production`, 'paytm');
+    }
     validatePaytmMerchantKey(credentials.merchantKey);
     this.credentials = credentials;
     this.environment = environment;
@@ -128,6 +131,7 @@ export class PaytmAdapter implements IPSPAdapter {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: rawRequestBody,
+        redirect: 'error',
         signal: AbortSignal.timeout(this.timeout),
       });
 
@@ -168,6 +172,7 @@ export class PaytmAdapter implements IPSPAdapter {
   }
 
   async checkStatus(orderId: string, options?: CheckStatusOptions): Promise<PaymentStatusResponse> {
+    validateOrderId(orderId);
     this.logger.debug('Checking payment status via Paytm', { orderId });
 
     return withRetry(
@@ -192,6 +197,7 @@ export class PaytmAdapter implements IPSPAdapter {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: rawRequestBody,
+        redirect: 'error',
         signal: AbortSignal.timeout(this.timeout),
       });
 
@@ -215,9 +221,8 @@ export class PaytmAdapter implements IPSPAdapter {
       // Map this to a boolean so callers do not need to inspect the raw response.
       const isSuccess = result?.body?.resultInfo?.resultStatus === 'TXN_SUCCESS' || result?.body?.resultInfo?.resultStatus === 'S';
 
-      // Paytm returns amount in rupees as string
-      const parsedAmount = parseFloat(result?.body?.txnAmount ?? '0');
-      const amountInPaise = Number.isFinite(parsedAmount) ? Math.round(parsedAmount * 100) : 0;
+      // Paytm returns amount in rupees as string; parse strictly as integers
+      const amountInPaise = this.parseRupeeStringToPaise(result?.body?.txnAmount) ?? 0;
 
       // Amount integrity verification. When expectedAmount is provided and the
       // payment is confirmed, the PSP-reported amount must match exactly.
@@ -320,13 +325,12 @@ export class PaytmAdapter implements IPSPAdapter {
       const rawStatus = data['STATUS']
         || (data['RESPCODE'] === '01' ? 'TXN_SUCCESS' : undefined);
 
-      const parsedWebhookAmount = data['TXNAMOUNT'] ? parseFloat(data['TXNAMOUNT']) : NaN;
       const webhookEvent: WebhookEvent = {
         verified: true,
         status: this.mapStatus(rawStatus),
         orderId: data['ORDERID'] || data['orderId'] || '',
         transactionId: data['TXNID'] || data['txnId'],
-        amount: Number.isFinite(parsedWebhookAmount) ? Math.round(parsedWebhookAmount * 100) : undefined,
+        amount: this.parseRupeeStringToPaise(data['TXNAMOUNT']),
         rawPayload: data,
       };
 
@@ -404,6 +408,7 @@ export class PaytmAdapter implements IPSPAdapter {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: rawRequestBody,
+        redirect: 'error',
         signal: AbortSignal.timeout(this.timeout),
       });
 
@@ -446,12 +451,14 @@ export class PaytmAdapter implements IPSPAdapter {
    * Requires `options.originalOrderId`.
    */
   async checkRefundStatus(refundId: string, options?: CheckRefundStatusOptions): Promise<RefundResponse> {
+    validateOrderId(refundId);
     if (!options?.originalOrderId) {
       throw new RefundError(
         'Paytm checkRefundStatus requires options.originalOrderId.',
         { provider: 'paytm', isRetriable: false },
       );
     }
+    validateOrderId(options.originalOrderId);
     this.logger.debug('Checking refund status via Paytm', { refundId, originalOrderId: options.originalOrderId });
 
     return withRetry(
@@ -475,6 +482,7 @@ export class PaytmAdapter implements IPSPAdapter {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: rawRequestBody,
+        redirect: 'error',
         signal: AbortSignal.timeout(this.timeout),
       });
 
@@ -493,8 +501,7 @@ export class PaytmAdapter implements IPSPAdapter {
 
       const result = await response.json() as PaytmRefundResponse;
       const refundStatus = this.mapRefundStatus(result?.body?.resultInfo?.resultStatus);
-      const parsedAmount = result?.body?.refundAmount ? parseFloat(result.body.refundAmount) : NaN;
-      const amountInPaise = Number.isFinite(parsedAmount) ? Math.round(parsedAmount * 100) : 0;
+      const amountInPaise = this.parseRupeeStringToPaise(result?.body?.refundAmount) ?? 0;
 
       return {
         success: refundStatus === 'SUCCESS',
@@ -539,6 +546,16 @@ export class PaytmAdapter implements IPSPAdapter {
     if (mode?.toUpperCase() === 'UPI') return 'upi';
     if (['PPI', 'PAYTM'].includes(mode?.toUpperCase() ?? '')) return 'wallet';
     return 'unknown';
+  }
+
+  /** Strictly parse a decimal rupee string (e.g. "500.00") into integer paise. */
+  private parseRupeeStringToPaise(raw?: string): number | undefined {
+    if (typeof raw !== 'string') return undefined;
+    const trimmed = raw.trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) return undefined;
+    const [whole, frac = ''] = trimmed.split('.');
+    const paise = Number(whole) * 100 + Number(frac.padEnd(2, '0'));
+    return Number.isSafeInteger(paise) ? paise : undefined;
   }
 }
 

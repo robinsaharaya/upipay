@@ -29,6 +29,7 @@ import type {
 } from '../types.js';
 import { PaymentError, RefundError, InvalidConfigError, wrapProviderError } from '../errors.js';
 import { constantTimeEqual, isTimestampFresh, sha256 } from '../utils/crypto.js';
+import { validateOrderId } from '../utils/validation.js';
 import { Logger } from '../utils/logger.js';
 import { sanitizePspError } from '../utils/sanitize.js';
 import { withRetry, parseRetryAfterMs } from '../utils/retry.js';
@@ -82,6 +83,10 @@ export class PhonePeV2Adapter implements IPSPAdapter {
       throw new InvalidConfigError('PhonePe v2 clientVersion is required', 'phonepe-v2');
     }
 
+    if (!Object.prototype.hasOwnProperty.call(API_BASE_URLS, environment)) {
+      throw new InvalidConfigError(`Invalid environment "${String(environment)}". Must be: sandbox, production`, 'phonepe-v2');
+    }
+
     this.credentials = credentials;
     this.baseUrl = API_BASE_URLS[environment];
     this.tokenUrl = OAUTH_TOKEN_URLS[environment];
@@ -129,6 +134,7 @@ export class PhonePeV2Adapter implements IPSPAdapter {
   }
 
   async checkStatus(orderId: string, options?: CheckStatusOptions): Promise<PaymentStatusResponse> {
+    validateOrderId(orderId);
     this.logger.debug('Checking payment status via PhonePe PG v2', { orderId });
 
     return withRetry(
@@ -297,15 +303,15 @@ export class PhonePeV2Adapter implements IPSPAdapter {
     } catch (error) {
       if (error instanceof RefundError) throw error;
       const wrapped = wrapProviderError(error, 'Failed to initiate PhonePe v2 refund', 'phonepe-v2');
-      throw new RefundError(wrapped.message, {
-        provider: 'phonepe-v2',
-        isRetriable: wrapped instanceof Error && 'isRetriable' in wrapped ? Boolean((wrapped as { isRetriable?: boolean }).isRetriable) : false,
-        cause: error,
-      });
+      throw this.toRefundError(wrapped, error);
     }
   }
 
   async checkRefundStatus(refundId: string, options?: CheckRefundStatusOptions): Promise<RefundResponse> {
+    validateOrderId(refundId);
+    if (options?.originalOrderId !== undefined) {
+      validateOrderId(options.originalOrderId);
+    }
     this.logger.debug('Checking refund status via PhonePe PG v2', { refundId });
 
     return withRetry(
@@ -336,11 +342,7 @@ export class PhonePeV2Adapter implements IPSPAdapter {
     } catch (error) {
       if (error instanceof RefundError) throw error;
       const wrapped = wrapProviderError(error, 'Failed to check PhonePe v2 refund status', 'phonepe-v2');
-      throw new RefundError(wrapped.message, {
-        provider: 'phonepe-v2',
-        isRetriable: wrapped instanceof Error && 'isRetriable' in wrapped ? Boolean((wrapped as { isRetriable?: boolean }).isRetriable) : false,
-        cause: error,
-      });
+      throw this.toRefundError(wrapped, error);
     }
   }
 
@@ -351,10 +353,15 @@ export class PhonePeV2Adapter implements IPSPAdapter {
       return this.cachedToken.accessToken;
     }
 
-    if (!this.pendingTokenPromise) {
-      this.pendingTokenPromise = this.fetchAccessToken().finally(() => {
-        this.pendingTokenPromise = null;
+    if (forceRefresh || !this.pendingTokenPromise) {
+      const fetchPromise = this.fetchAccessToken();
+      this.pendingTokenPromise = fetchPromise;
+      fetchPromise.finally(() => {
+        if (this.pendingTokenPromise === fetchPromise) {
+          this.pendingTokenPromise = null;
+        }
       });
+      return fetchPromise;
     }
 
     return this.pendingTokenPromise;
@@ -372,6 +379,7 @@ export class PhonePeV2Adapter implements IPSPAdapter {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: form.toString(),
+      redirect: 'error',
       signal: AbortSignal.timeout(this.timeout),
     });
 
@@ -396,8 +404,10 @@ export class PhonePeV2Adapter implements IPSPAdapter {
       });
     }
 
-    // expires_at may be returned in seconds or milliseconds epoch
-    const rawExpiresAt = tokenData.expires_at ?? (Math.floor(Date.now() / 1000) + 3600);
+    // expires_at may be returned in seconds or milliseconds epoch; guard against invalid values
+    const rawExpiresAt = typeof tokenData.expires_at === 'number' && Number.isFinite(tokenData.expires_at) && tokenData.expires_at > 0
+      ? tokenData.expires_at
+      : Math.floor(Date.now() / 1000) + 3600;
     const expiresAtMs = rawExpiresAt > 99_999_999_999 ? rawExpiresAt : rawExpiresAt * 1000;
 
     this.cachedToken = { accessToken: tokenData.access_token, expiresAtMs };
@@ -413,17 +423,20 @@ export class PhonePeV2Adapter implements IPSPAdapter {
     const token = await this.getAccessToken(retriedAfter401);
     const response = await fetch(`${this.baseUrl}${path}`, {
       ...init,
+      redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `O-Bearer ${token}`,
         ...(init.headers as Record<string, string> | undefined),
+        Authorization: `O-Bearer ${token}`,
       },
       signal: AbortSignal.timeout(this.timeout),
     });
 
     if (response.status === 401 && !retriedAfter401) {
       this.logger.warn('PhonePe v2 returned 401 — refreshing OAuth token and retrying once');
-      this.cachedToken = null;
+      if (this.cachedToken?.accessToken === token) {
+        this.cachedToken = null;
+      }
       return this.authorizedFetch<T>(path, init, errorKind, true);
     }
 
@@ -469,6 +482,18 @@ export class PhonePeV2Adapter implements IPSPAdapter {
     if (upperRail === 'UPI' || upperMode.startsWith('UPI')) return 'upi';
     if (upperMode.includes('WALLET') || upperMode === 'PPI') return 'wallet';
     return 'unknown';
+  }
+
+  private toRefundError(wrapped: Error, cause: unknown): RefundError {
+    const meta = wrapped as { isRetriable?: boolean; statusCode?: number; providerCode?: string; retryAfterMs?: number };
+    return new RefundError(wrapped.message, {
+      provider: 'phonepe-v2',
+      isRetriable: Boolean(meta.isRetriable),
+      statusCode: meta.statusCode,
+      providerCode: meta.providerCode,
+      retryAfterMs: meta.retryAfterMs,
+      cause,
+    });
   }
 }
 

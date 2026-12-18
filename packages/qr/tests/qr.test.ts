@@ -3,7 +3,7 @@
 // ============================================================================
 
 import { describe, it, expect } from 'vitest';
-import { buildUPIUri, buildIntentLinks, generateUPIQR, generateUPIQRSvg, generateUPIQRBuffer, InvalidConfigError } from '../src/index';
+import { buildUPIUri, buildIntentLinks, buildGooglePayUPIRequest, generateUPIQR, generateUPIQRSvg, generateUPIQRBuffer, InvalidConfigError } from '../src/index';
 
 describe('buildUPIUri', () => {
   it('should generate a valid NPCI UPI URI', () => {
@@ -226,6 +226,14 @@ describe('QR validation & deep-link hardening', () => {
     expect(() => buildIntentLinks('https://example.com')).toThrow(InvalidConfigError);
     expect(() => buildIntentLinks('upi://pay?')).toThrow(InvalidConfigError);
     expect(() => buildIntentLinks('' as string)).toThrow(InvalidConfigError);
+    // Security: block Android Intent fragment injection and control chars
+    expect(() => buildIntentLinks('upi://pay?pa=biz@ybl&am=10#Intent;scheme=https;end')).toThrow(InvalidConfigError);
+    expect(() => buildIntentLinks('upi://pay?pa=biz@ybl\r\n&am=10')).toThrow(InvalidConfigError);
+    // Security: block path dot-segments and sub-paisa / >2-decimal QR amounts
+    expect(() => buildUPIUri({ vpa: 'biz@ybl', name: 'Biz', amount: 100, orderId: '.' })).toThrow(InvalidConfigError);
+    expect(() => buildUPIUri({ vpa: 'biz@ybl', name: 'Biz', amount: 100, orderId: '..' })).toThrow(InvalidConfigError);
+    expect(() => buildUPIUri({ vpa: 'biz@ybl', name: 'Biz', amount: 0.001, orderId: 'o1' })).toThrow(InvalidConfigError);
+    expect(() => buildUPIUri({ vpa: 'biz@ybl', name: 'Biz', amount: 100.004, orderId: 'o1' })).toThrow(InvalidConfigError);
   });
 
   it('generateUPIQRSvg and generateUPIQRBuffer return SVG string and PNG Buffer', async () => {
@@ -234,5 +242,68 @@ describe('QR validation & deep-link hardening', () => {
     const buf = await generateUPIQRBuffer({ vpa: 'biz@ybl', name: 'Biz', amount: 100, orderId: 'buf_1' });
     expect(Buffer.isBuffer(buf)).toBe(true);
     expect(buf.length).toBeGreaterThan(100);
+  });
+});
+
+// ─── Google Pay API for India (v2.0 UPI) ──────────────────────────────
+
+describe('buildGooglePayUPIRequest', () => {
+  it('builds a spec-compliant Google Pay India UPI v2.0 PaymentDataRequest', () => {
+    const req = buildGooglePayUPIRequest({
+      vpa: 'merchant@okhdfcbank',
+      name: 'My Store',
+      amount: 499.5,
+      orderId: 'ORD_GPAY_1',
+      mc: '5411',
+      note: 'Order #1',
+      referenceUrl: 'https://mystore.com/orders/ORD_GPAY_1',
+    });
+
+    expect(req).toEqual({
+      apiVersion: 2,
+      apiVersionMinor: 0,
+      allowedPaymentMethods: [
+        {
+          type: 'UPI',
+          parameters: {
+            payeeVpa: 'merchant@okhdfcbank',
+            payeeName: 'My Store',
+            referenceUrl: 'https://mystore.com/orders/ORD_GPAY_1',
+            mcc: '5411',
+            transactionReferenceId: 'ORD_GPAY_1',
+          },
+        },
+      ],
+      transactionInfo: {
+        totalPriceStatus: 'FINAL',
+        totalPrice: '499.50',
+        currencyCode: 'INR',
+        transactionNote: 'Order #1',
+      },
+    });
+  });
+
+  it('omits transactionNote when not provided', () => {
+    const req = buildGooglePayUPIRequest({
+      vpa: 'merchant@okaxis',
+      name: 'Store',
+      amount: 100,
+      orderId: 'ORD_GPAY_2',
+      mc: '5411',
+      referenceUrl: 'https://mystore.com/pay',
+    });
+    expect(req.transactionInfo).not.toHaveProperty('transactionNote');
+  });
+
+  it('rejects missing/invalid mc and non-HTTPS or malformed referenceUrl', () => {
+    expect(() => buildGooglePayUPIRequest({
+      vpa: 'm@okaxis', name: 'S', amount: 100, orderId: 'o1', mc: '' as any, referenceUrl: 'https://mystore.com/pay',
+    })).toThrow(InvalidConfigError);
+    expect(() => buildGooglePayUPIRequest({
+      vpa: 'm@okaxis', name: 'S', amount: 100, orderId: 'o1', mc: '5411', referenceUrl: 'http://mystore.com/pay',
+    })).toThrow(/HTTPS/);
+    expect(() => buildGooglePayUPIRequest({
+      vpa: 'm@okaxis', name: 'S', amount: 100, orderId: 'o1', mc: '5411', referenceUrl: 'not-a-url',
+    })).toThrow(InvalidConfigError);
   });
 });

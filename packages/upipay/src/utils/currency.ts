@@ -25,5 +25,9 @@ export function rupeesToPaise(rupees: number): number {
   // Parse whole and fractional parts as integers to avoid IEEE 754 rounding bugs
   // (e.g. Math.round(1.005 * 100) === 100 instead of 101).
   const [whole, frac = ''] = str.split('.');
-  return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
+  const paise = Number(whole) * 100 + Number(frac.padEnd(2, '0'));
+  if (!Number.isSafeInteger(paise)) {
+    throw new RangeError('Amount in rupees exceeds safe integer range');
+  }
+  return paise;
 }

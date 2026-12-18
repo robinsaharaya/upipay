@@ -72,7 +72,7 @@ We will respond within **48 hours** and aim to release a fix within **7 days**.
 - **Minimal runtime dependencies**: only `qrcode` (for QR image generation); verified with `npm audit --omit=dev --audit-level=high` in CI
 - No `postinstall` scripts in `upipay` or `@upipay/qr`
 - Explicit `files` allowlist in `package.json` (`dist`, `README.md`, `CHANGELOG.md`, `LICENSE` for `upipay`; `dist`, `README.md` for `@upipay/qr`)
-- Least-privilege GitHub Actions (`permissions: contents: read` globally; `id-token: write` scoped strictly to the publish job)
+- Least-privilege GitHub Actions (`permissions: contents: read` globally; `id-token: write` scoped strictly to the publish job; all actions pinned to immutable 40-char commit SHAs; `npm ci --ignore-scripts` in publish job)
 - `main` branch protected via GitHub Ruleset (blocks force pushes/deletions, requires linear history, PRs, and passing Node 18/20/22 CI checks)
 - npm provenance attestation (`--provenance`) enabled on publish (compatible with npm OIDC Trusted Publishing)
 

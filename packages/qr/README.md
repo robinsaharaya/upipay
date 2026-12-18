@@ -9,7 +9,7 @@ Zero-credential, browser-safe NPCI-compliant UPI QR code, payment URI, and app d
 - Author: **Robin Saharaya** (`robinsaharaya@gmail.com`)
 
 ```ts
-import { generateUPIQR, buildIntentLinks } from '@upipay/qr';
+import { generateUPIQR, buildIntentLinks, buildGooglePayUPIRequest } from '@upipay/qr';
 
 const qr = await generateUPIQR({
   vpa: 'mybusiness@ybl',
@@ -21,4 +21,13 @@ const qr = await generateUPIQR({
 const links = buildIntentLinks(qr.upiUri);
 // links.generic, links.phonepe, links.gpay (tez://), links.gpayApp (gpay://),
 // links.paytm, links.bhim, links.androidIntent
+
+const gpayRequest = buildGooglePayUPIRequest({
+  vpa: 'mybusiness@okhdfcbank',
+  name: 'My Business',
+  amount: 500,
+  orderId: 'order_123',
+  mc: '5411',
+  referenceUrl: 'https://mybusiness.com/orders/order_123',
+});
 ```

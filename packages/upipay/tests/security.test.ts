@@ -289,7 +289,20 @@ describe('maskSecrets', () => {
 
   it('masks merchant keys', () => {
     const r = maskSecrets({ merchantKey: 'paytm-merchant-key-test' }) as Record<string, string>;
-    expect(r.merchantKey).toContain('*');
+    expect(r.merchantKey).toBe('***REDACTED***');
+  });
+
+  it('redacts auth/token/checksum headers, breaks cycles, and blocks __proto__', () => {
+    const cyclic: Record<string, unknown> = { authorization: 'O-Bearer super-secret-jwt', access_token: 'tok123' };
+    cyclic['self'] = cyclic;
+    const raw = JSON.parse('{"__proto__":{"polluted":true},"checksumhash":"abc123"}') as Record<string, unknown>;
+    const masked = maskSecrets(cyclic) as Record<string, unknown>;
+    expect(masked['authorization']).toBe('***REDACTED***');
+    expect(masked['access_token']).toBe('***REDACTED***');
+    expect(masked['self']).toBe('[Circular]');
+    const safeRaw = maskSecrets(raw) as Record<string, unknown>;
+    expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
+    expect(safeRaw['checksumhash']).toBe('***REDACTED***');
   });
 
   it('preserves non-sensitive data', () => {
@@ -804,11 +817,14 @@ describe('Bug-regression utility & validation tests', () => {
     expect(isIpInCidr('163.53.76.10abc', '163.53.76.0/24')).toBe(false);
     expect(isIpInCidr('163.53.76.10', '163.53.76.0/24')).toBe(true);
     expect(isIpInCidr(' ::ffff:163.53.76.10 ', '163.53.76.0/24')).toBe(true);
+    expect(isIpInCidr('::FFFF:163.53.76.10', '163.53.76.0/24')).toBe(true);
     expect(resolveIp({ headers: { 'x-forwarded-for': ['1.2.3.4, 163.53.76.10'] } }, true)).toBe('163.53.76.10');
   });
 
   it('sanitizePspError extracts safe fields and hides raw non-JSON text', () => {
     expect(sanitizePspError('{"code":"BAD","message":"Nope","internalTrace":"secret"}')).toBe('Nope — BAD');
+    expect(sanitizePspError('{"message":"line1\\nline2\\u001b[31m"}')).toBe('line1 line2 [31m');
+    expect(sanitizePspError('{"message":"abcdef"}', -5)).toBe('');
     expect(sanitizePspError('<html>secret stack trace</html>')).toBe('Upstream provider returned an unrecognised error response.');
   });
 

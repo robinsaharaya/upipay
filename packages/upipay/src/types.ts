@@ -77,7 +77,13 @@ export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 // UPI QR Code Types (re-exported from @upipay/qr)
 // ============================================================================
 
-export type { UPIQRRequest, UPIQRResponse, UPIIntentLink } from '@upipay/qr';
+export type {
+  UPIQRRequest,
+  UPIQRResponse,
+  UPIIntentLink,
+  GooglePayUPIRequestOptions,
+  GooglePayUPIPaymentDataRequest,
+} from '@upipay/qr';
 
 // ============================================================================
 // Payment Request / Response Types

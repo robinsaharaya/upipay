@@ -74,3 +74,44 @@ export interface UPIIntentLink {
   /** Android Chrome / WebView intent URI (`intent://pay?...#Intent;scheme=upi;end`) */
   androidIntent?: string;
 }
+
+/**
+ * Input options for building an official Google Pay API for India (`v2.0` `UPI`)
+ * client-side `PaymentDataRequest` payload.
+ *
+ * Note: Google Pay API for India is a **client-side** checkout button / intent
+ * trigger — it does **not** provide a standalone server-to-server webhook or
+ * refund REST API without an acquiring bank or PSP backend.
+ */
+export interface GooglePayUPIRequestOptions extends UPIQRRequest {
+  /** 4-digit Merchant Category Code (required by Google Pay API for India) */
+  mc: string;
+
+  /** HTTPS URL referencing the order/transaction page (required by Google Pay API for India) */
+  referenceUrl: string;
+}
+
+/**
+ * Official Google Pay API for India (`apiVersion: 2`, `type: 'UPI'`)
+ * `PaymentDataRequest` object for `paymentsClient.loadPaymentData(...)`.
+ */
+export interface GooglePayUPIPaymentDataRequest {
+  apiVersion: 2;
+  apiVersionMinor: 0;
+  allowedPaymentMethods: Array<{
+    type: 'UPI';
+    parameters: {
+      payeeVpa: string;
+      payeeName: string;
+      referenceUrl: string;
+      mcc: string;
+      transactionReferenceId: string;
+    };
+  }>;
+  transactionInfo: {
+    totalPriceStatus: 'FINAL';
+    totalPrice: string;
+    currencyCode: 'INR';
+    transactionNote?: string;
+  };
+}

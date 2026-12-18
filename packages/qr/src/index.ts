@@ -8,6 +8,7 @@ export {
   generateUPIQRBuffer,
   buildUPIUri,
   buildIntentLinks,
+  buildGooglePayUPIRequest,
 } from './qr.js';
 
 export { validateQRRequest, validateOrderId, MAX_AMOUNT_RUPEES } from './validation.js';
@@ -17,4 +18,6 @@ export type {
   UPIQRRequest,
   UPIQRResponse,
   UPIIntentLink,
+  GooglePayUPIRequestOptions,
+  GooglePayUPIPaymentDataRequest,
 } from './types.js';

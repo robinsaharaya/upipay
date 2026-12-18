@@ -73,7 +73,7 @@ export function wrapProviderError(error: unknown, message: string, provider: str
       || error.message.includes('ECONNRESET')
       || error.message.includes('ETIMEDOUT')
       || error.message.includes('ENOTFOUND')
-      || error.message.includes('fetch');
+      || (error instanceof TypeError && error.message.toLowerCase().includes('fetch'));
     if (isNetworkFailure) {
       return new NetworkError(`${message}: ${error.message}`, { provider, cause: error });
     }

@@ -91,9 +91,9 @@ function ipv4ToInt(ip: string): number {
  * comparison so that dual-stack servers resolve correctly.
  */
 function isIpInCidr(ip: string, cidr: string): boolean {
-  // Unwrap IPv6-mapped IPv4 addresses produced by dual-stack listeners
+  // Unwrap IPv6-mapped IPv4 addresses produced by dual-stack listeners (case-insensitive)
   const trimmedIp = ip.trim();
-  const cleanIp = trimmedIp.startsWith('::ffff:') ? trimmedIp.slice(7) : trimmedIp;
+  const cleanIp = trimmedIp.toLowerCase().startsWith('::ffff:') ? trimmedIp.slice(7) : trimmedIp;
 
   const [networkStr, prefixStr] = cidr.split('/');
   if (networkStr === undefined || prefixStr === undefined) return false;
