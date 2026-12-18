@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Build & Test (Node ${{ matrix.node-version }})
@@ -23,6 +26,7 @@ jobs:
           cache: 'npm'
 
       - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
       - run: npm run build
       - run: npm run typecheck
       - run: npm test

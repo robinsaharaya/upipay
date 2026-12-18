@@ -8,9 +8,10 @@ Thanks for helping make free UPI payments accessible to every Indian developer! 
 git clone https://github.com/robinsaharaya/upipay.git
 cd upipay
 npm install
-npm test          # Run tests
-npm run typecheck # TypeScript check
-npm run build     # Build ESM + CJS + types
+npm run build         # Build @upipay/qr, upipay, and example
+npm run typecheck     # TypeScript strict check across all workspaces
+npm test              # Run all tests (Vitest)
+npm run pack:dry-run  # Verify publishable npm tarballs
 ```
 
 ## Project Structure
@@ -34,13 +35,13 @@ examples/
 
 ## Adding a New Free PSP
 
-1. Create `src/adapters/your-psp.ts` implementing `IPSPAdapter`
-2. Add credential types to `src/types.ts`
+1. Create `packages/upipay/src/adapters/your-psp.ts` implementing `IPSPAdapter`
+2. Add credential types to `packages/upipay/src/types.ts`
 3. Add provider to `Provider` union type
-4. Add required credentials to `src/utils/validation.ts`
-5. Register in `src/client.ts` → `createAdapter()`
-6. Add subpath export in `package.json` and `tsup.config.ts`
-7. Write tests in `tests/`
+4. Add required credentials to `packages/upipay/src/utils/validation.ts`
+5. Register in `packages/upipay/src/client.ts` → `createAdapter()`
+6. Add subpath export in `packages/upipay/package.json` and `packages/upipay/tsup.config.ts`
+7. Write mocked HTTP tests in `packages/upipay/tests/`
 8. Update `README.md`
 
 ## Important Rules
@@ -63,8 +64,8 @@ We only support PSPs that offer **zero-commission** merchant accounts. Do not ad
 
 1. Fork and create a branch: `git checkout -b feat/your-feature`
 2. Make changes and add tests
-3. Run `npm test && npm run typecheck && npm run build`
-4. Submit PR with clear description
+3. Run `npm run build && npm run typecheck && npm test && npm run pack:dry-run`
+4. Submit a PR to `main` (all required Node 18/20/22 CI checks must pass)
 
 ## License
 

@@ -5,7 +5,7 @@
 If you discover a security vulnerability in UPIPay, please report it responsibly:
 
 1. **DO NOT** create a public GitHub issue
-2. Email: **security@upipay.dev** (or create a private advisory on GitHub)
+2. Report privately via [GitHub Security Advisories](https://github.com/robinsaharaya/upipay/security/advisories/new) (preferred), or email **robinsaharaya@gmail.com**
 3. Include:
    - Description of the vulnerability
    - Steps to reproduce
@@ -67,10 +67,12 @@ We will respond within **48 hours** and aim to release a fix within **7 days**.
 - No data is stored or cached by the SDK
 
 ### Supply Chain Security
-- **Zero runtime dependencies** except `qrcode` (for QR image generation)
-- No `postinstall` scripts
-- `files` allowlist in `package.json` — only `dist/` is published
-- npm provenance attestation enabled in CI
+- **Minimal runtime dependencies**: only `qrcode` (for QR image generation); verified with `npm audit --omit=dev --audit-level=high` in CI
+- No `postinstall` scripts in `upipay` or `@upipay/qr`
+- Explicit `files` allowlist in `package.json` (`dist`, `README.md`, `CHANGELOG.md`, `LICENSE` for `upipay`; `dist`, `README.md` for `@upipay/qr`)
+- Least-privilege GitHub Actions (`permissions: contents: read` globally; `id-token: write` scoped strictly to the publish job)
+- `main` branch protected via GitHub Ruleset (blocks force pushes/deletions, requires linear history, PRs, and passing Node 18/20/22 CI checks)
+- npm provenance attestation (`--provenance`) enabled on publish (compatible with npm OIDC Trusted Publishing)
 
 ## What UPIPay Does NOT Do
 
@@ -82,9 +84,9 @@ We will respond within **48 hours** and aim to release a fix within **7 days**.
 
 ## Supported Node.js Versions
 
-| Version | Supported |
-|:--------|:----------|
-| 22.x    | ✅ Yes    |
-| 20.x    | ✅ Yes    |
-| 18.x    | ✅ Yes    |
-| < 18    | ❌ No     |
+| Version | Status | Tested in CI |
+|:--------|:-------|:-------------|
+| 22.x    | ✅ Maintenance LTS | ✅ Yes |
+| 20.x    | ⚠️ EOL (Apr 2026) — compatible | ✅ Yes |
+| 18.x    | ⚠️ EOL (Apr 2025) — legacy `engines` floor | ✅ Yes |
+| < 18    | ❌ Unsupported | ❌ No |

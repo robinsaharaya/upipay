@@ -1,5 +1,11 @@
 # `upipay`
 
-Zero-commission UPI Payment Gateway SDK for Node.js & TypeScript.
+[![CI](https://github.com/robinsaharaya/upipay/actions/workflows/ci.yml/badge.svg)](https://github.com/robinsaharaya/upipay/actions/workflows/ci.yml)
+[![npm version](https://img.shields.io/npm/v/upipay?style=flat-square&color=CB3837)](https://www.npmjs.com/package/upipay)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg?style=flat-square)](https://github.com/robinsaharaya/upipay/blob/main/LICENSE)
 
-See the full documentation, quick start, security guide, and framework examples in the monorepo root README: [github.com/robinsaharaya/upipay](https://github.com/robinsaharaya/upipay).
+TypeScript-first UPI Payment Gateway SDK for Node.js — PhonePe Business & Paytm Business adapters, webhook verification, refunds, IP allowlisting, and NPCI-compliant QR/intent generation (bundles `@upipay/qr`; only `qrcode` runtime dependency).
+
+- Full documentation & examples: [github.com/robinsaharaya/upipay](https://github.com/robinsaharaya/upipay#readme)
+- Security policy: [SECURITY.md](https://github.com/robinsaharaya/upipay/blob/main/SECURITY.md)
+- Author: **Robin Saharaya** (`robinsaharaya@gmail.com`)

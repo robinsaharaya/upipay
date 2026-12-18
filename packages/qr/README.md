@@ -1,11 +1,15 @@
 # `@upipay/qr`
 
+[![CI](https://github.com/robinsaharaya/upipay/actions/workflows/ci.yml/badge.svg)](https://github.com/robinsaharaya/upipay/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg?style=flat-square)](https://github.com/robinsaharaya/upipay/blob/main/LICENSE)
+
 Zero-credential, browser-safe NPCI-compliant UPI QR code, payment URI, and app deep-link generator. Works in Node.js, React, Next.js, Vue, Svelte, and plain browsers.
 
-See the main repository documentation at [github.com/robinsaharaya/upipay](https://github.com/robinsaharaya/upipay).
+- Full documentation: [github.com/robinsaharaya/upipay](https://github.com/robinsaharaya/upipay#readme)
+- Author: **Robin Saharaya** (`robinsaharaya@gmail.com`)
 
 ```ts
-import { generateUPIQR, buildUPIUri, buildIntentLinks } from '@upipay/qr';
+import { generateUPIQR, buildIntentLinks } from '@upipay/qr';
 
 const qr = await generateUPIQR({
   vpa: 'mybusiness@ybl',
@@ -15,5 +19,6 @@ const qr = await generateUPIQR({
 });
 
 const links = buildIntentLinks(qr.upiUri);
-// links.generic, links.phonepe, links.gpay (tez://), links.gpayApp (gpay://), links.paytm, links.bhim, links.androidIntent
+// links.generic, links.phonepe, links.gpay (tez://), links.gpayApp (gpay://),
+// links.paytm, links.bhim, links.androidIntent
 ```
