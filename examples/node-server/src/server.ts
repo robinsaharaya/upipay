@@ -11,10 +11,21 @@ import { generateUPIQR, buildIntentLinks, rupeesToPaise, UPIPay } from 'upipay';
 
 const port = Number(process.env['PORT'] ?? 3000);
 
+const MAX_BODY_BYTES = 64 * 1024; // 64 KiB
+
 function readRawBody(req: IncomingMessage): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
-    req.on('data', (chunk: Buffer) => chunks.push(chunk));
+    let total = 0;
+    req.on('data', (chunk: Buffer) => {
+      total += chunk.length;
+      if (total > MAX_BODY_BYTES) {
+        req.destroy();
+        reject(new Error('Request body too large'));
+        return;
+      }
+      chunks.push(chunk);
+    });
     req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
   });
@@ -85,8 +96,8 @@ const server = createServer(async (req, res) => {
     }
 
     sendJson(res, 404, { error: 'Not found' });
-  } catch (err) {
-    sendJson(res, 400, { error: err instanceof Error ? err.message : 'Bad request' });
+  } catch {
+    sendJson(res, 400, { error: 'Invalid request' });
   }
 });
 

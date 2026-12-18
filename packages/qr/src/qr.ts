@@ -5,7 +5,13 @@
 // codes, payment URIs, and app-specific intent links.
 
 import QRCode from 'qrcode';
-import type { UPIQRRequest, UPIQRResponse, UPIIntentLink } from './types.js';
+import type {
+  UPIQRRequest,
+  UPIQRResponse,
+  UPIIntentLink,
+  GooglePayUPIRequestOptions,
+  GooglePayUPIPaymentDataRequest,
+} from './types.js';
 import { InvalidConfigError } from './errors.js';
 import { validateQRRequest } from './validation.js';
 
@@ -68,6 +74,10 @@ export function buildIntentLinks(upiUri: string): UPIIntentLink {
   if (!queryString) {
     throw new InvalidConfigError('upiUri must contain payment query parameters');
   }
+  // Reject fragment (`#`) and control characters to prevent Android Intent directive injection
+  if (queryString.includes('#') || /[\x00-\x1f\x7f]/.test(queryString)) {
+    throw new InvalidConfigError('upiUri must not contain fragments (#) or control characters');
+  }
 
   return {
     generic: trimmedUri,
@@ -117,6 +127,62 @@ export async function generateUPIQRSvg(request: UPIQRRequest): Promise<string> {
     width: 400,
     margin: 2,
   });
+}
+
+/**
+ * Build an official Google Pay API for India (`apiVersion: 2`, `type: 'UPI'`)
+ * `PaymentDataRequest` payload for client-side `pay.js` / `loadPaymentData()`.
+ *
+ * Validates VPA, amount, orderId, 4-digit MCC (`mc`), and HTTPS `referenceUrl`.
+ *
+ * > **Important:** Google Pay for Business India does not expose a standalone
+ * > server-to-server webhook or refund REST API. Always reconcile payments
+ * > server-side via your acquiring bank or PSP (`phonepe-v2` / `paytm`).
+ */
+export function buildGooglePayUPIRequest(
+  options: GooglePayUPIRequestOptions,
+): GooglePayUPIPaymentDataRequest {
+  validateQRRequest(options);
+
+  if (!options.mc || !/^\d{4}$/.test(options.mc)) {
+    throw new InvalidConfigError('mc (4-digit Merchant Category Code) is required for Google Pay API for India');
+  }
+
+  if (typeof options.referenceUrl !== 'string') {
+    throw new InvalidConfigError('referenceUrl must be a valid https:// URL for Google Pay API for India');
+  }
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(options.referenceUrl.trim());
+  } catch {
+    throw new InvalidConfigError('referenceUrl must be a valid https:// URL for Google Pay API for India');
+  }
+  if (parsedUrl.protocol !== 'https:') {
+    throw new InvalidConfigError('referenceUrl must use HTTPS for Google Pay API for India');
+  }
+
+  return {
+    apiVersion: 2,
+    apiVersionMinor: 0,
+    allowedPaymentMethods: [
+      {
+        type: 'UPI',
+        parameters: {
+          payeeVpa: options.vpa,
+          payeeName: options.name,
+          referenceUrl: parsedUrl.toString(),
+          mcc: options.mc,
+          transactionReferenceId: options.orderId,
+        },
+      },
+    ],
+    transactionInfo: {
+      totalPriceStatus: 'FINAL',
+      totalPrice: options.amount.toFixed(2),
+      currencyCode: 'INR',
+      ...(options.note ? { transactionNote: options.note } : {}),
+    },
+  };
 }
 
 /**

@@ -13,6 +13,7 @@ export {
   generateUPIQRBuffer,
   buildUPIUri,
   buildIntentLinks,
+  buildGooglePayUPIRequest,
 } from './upi/qr.js';
 
 // ─── Currency Utilities ─────────────────────────────────────────────
@@ -33,6 +34,8 @@ export type {
   UPIQRRequest,
   UPIQRResponse,
   UPIIntentLink,
+  GooglePayUPIRequestOptions,
+  GooglePayUPIPaymentDataRequest,
   CreatePaymentRequest,
   CreatePaymentResponse,
   PaymentStatusResponse,

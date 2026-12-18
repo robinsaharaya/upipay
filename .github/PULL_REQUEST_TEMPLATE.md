@@ -12,7 +12,7 @@ Describe what changed and why.
 ## Checklist
 
 - [ ] `npm run typecheck` passes
-- [ ] `npm test` passes (new tests added for bug fixes / features)
+- [ ] `npm run test:coverage` passes (new tests added for bug fixes / features; coverage thresholds met)
 - [ ] `npm run build` passes
 - [ ] `npm run pack:dry-run` verified (if public exports or `package.json` changed)
 - [ ] No secrets or real merchant credentials committed

@@ -47,10 +47,10 @@ export function sanitizePspError(rawBody: string, maxLength = 150): string {
     for (const obj of candidates) {
       for (const field of SAFE_FIELDS) {
         const val = obj[field];
-        if (typeof val === 'string' && val.trim() !== '') {
-          const trimmed = val.trim();
-          if (!parts.includes(trimmed)) {
-            parts.push(trimmed);
+        if (typeof val === 'string') {
+          const cleaned = val.replace(/[\x00-\x1f\x7f]/g, ' ').trim();
+          if (cleaned !== '' && !parts.includes(cleaned)) {
+            parts.push(cleaned);
           }
         }
       }
@@ -60,8 +60,9 @@ export function sanitizePspError(rawBody: string, maxLength = 150): string {
       return 'Upstream provider returned an error response.';
     }
 
+    const safeMax = Math.max(0, Number.isFinite(maxLength) ? Math.floor(maxLength) : 150);
     const joined = parts.join(' — ');
-    return joined.length > maxLength ? joined.slice(0, maxLength) : joined;
+    return joined.length > safeMax ? joined.slice(0, safeMax) : joined;
   } catch {
     // Body is not JSON — return a generic string without surfacing raw content
     return 'Upstream provider returned an unrecognised error response.';

@@ -54,7 +54,8 @@ export function parseRetryAfterMs(headerValue: string | null | undefined): numbe
  * `maxAttempts - 1` additional times with exponential back-off and jitter.
  */
 export async function withRetry<T>(fn: () => Promise<T>, options: RetryOptions = {}): Promise<T> {
-  const maxAttempts = Math.max(1, Number.isFinite(options.maxAttempts) ? Math.floor(options.maxAttempts!) : 3);
+  const rawAttempts = Number.isFinite(options.maxAttempts) ? Math.floor(options.maxAttempts!) : 3;
+  const maxAttempts = Math.min(10, Math.max(1, rawAttempts));
   const baseDelayMs = Math.max(0, Number.isFinite(options.baseDelayMs) ? options.baseDelayMs! : 1000);
   const useJitter = options.jitter ?? true;
 

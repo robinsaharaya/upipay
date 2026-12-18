@@ -32,9 +32,9 @@ import type {
   RefundResponse,
   RefundStatus,
 } from '../types.js';
-import { PaymentError, RefundError, wrapProviderError } from '../errors.js';
+import { PaymentError, RefundError, InvalidConfigError, wrapProviderError } from '../errors.js';
 import { constantTimeEqual, isTimestampFresh } from '../utils/crypto.js';
-import { validateSaltIndex, normalizePhoneNumber } from '../utils/validation.js';
+import { validateSaltIndex, validateOrderId, normalizePhoneNumber } from '../utils/validation.js';
 import { Logger } from '../utils/logger.js';
 import { sanitizePspError } from '../utils/sanitize.js';
 import { withRetry, parseRetryAfterMs } from '../utils/retry.js';
@@ -90,6 +90,9 @@ export class PhonePeAdapter implements IPSPAdapter {
     // saltIndex must be a simple numeric string (e.g. "1") as required by the PhonePe
     // checksum format: SHA256(payload + path + saltKey) + "###" + saltIndex.
     // A malformed saltIndex would silently produce an invalid X-VERIFY header.
+    if (!Object.prototype.hasOwnProperty.call(BASE_URLS, environment)) {
+      throw new InvalidConfigError(`Invalid environment "${String(environment)}". Must be: sandbox, production`, 'phonepe');
+    }
     validateSaltIndex(credentials.saltIndex);
 
     this.credentials = credentials;
@@ -131,6 +134,7 @@ export class PhonePeAdapter implements IPSPAdapter {
         method: 'POST',
         headers,
         body: JSON.stringify({ request: base64Payload }),
+        redirect: 'error',
         signal: AbortSignal.timeout(this.timeout),
       });
 
@@ -166,6 +170,7 @@ export class PhonePeAdapter implements IPSPAdapter {
   }
 
   async checkStatus(orderId: string, options?: CheckStatusOptions): Promise<PaymentStatusResponse> {
+    validateOrderId(orderId);
     this.logger.debug('Checking payment status via PhonePe', { orderId });
 
     return withRetry(
@@ -188,6 +193,7 @@ export class PhonePeAdapter implements IPSPAdapter {
           'X-VERIFY': checksum,
           'X-MERCHANT-ID': this.credentials.merchantId,
         },
+        redirect: 'error',
         signal: AbortSignal.timeout(this.timeout),
       });
 
@@ -232,7 +238,7 @@ export class PhonePeAdapter implements IPSPAdapter {
       }
 
       return {
-        success: result.success,
+        success: status === 'SUCCESS',
         status,
         amount,
         orderId: result?.data?.merchantTransactionId ?? orderId,
@@ -399,6 +405,7 @@ export class PhonePeAdapter implements IPSPAdapter {
           'X-VERIFY': checksum,
         },
         body: JSON.stringify({ request: base64Payload }),
+        redirect: 'error',
         signal: AbortSignal.timeout(this.timeout),
       });
 
@@ -492,7 +499,11 @@ export class PhonePeAdapter implements IPSPAdapter {
       case 'PAYMENT_ERROR':
       case 'PAYMENT_CANCELLED':
       case 'PAYMENT_DECLINED':
-      case 'TIMED_OUT': return 'FAILED';
+      case 'TIMED_OUT':
+      case 'USER_CANCELLED':
+      case 'BAD_REQUEST':
+      case 'AUTHORIZATION_FAILED':
+      case 'TRANSACTION_NOT_FOUND': return 'FAILED';
       default: return 'PENDING';
     }
   }

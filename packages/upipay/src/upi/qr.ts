@@ -6,6 +6,7 @@
 export {
   buildUPIUri,
   buildIntentLinks,
+  buildGooglePayUPIRequest,
   generateUPIQR,
   generateUPIQRSvg,
   generateUPIQRBuffer,

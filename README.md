@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg?style=flat-square)](./LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.4+-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Tests](https://img.shields.io/badge/Tests-157%20passed-brightgreen?style=flat-square)](https://github.com/robinsaharaya/upipay/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/Tests-162%20passed-brightgreen?style=flat-square)](https://github.com/robinsaharaya/upipay/actions/workflows/ci.yml)
 [![0% MDR Bank UPI](https://img.shields.io/badge/Bank%20UPI-0%25%20MDR-success?style=flat-square)](https://www.npmjs.com/package/upipay)
 [![Security](https://img.shields.io/badge/Security-Hardened-blueviolet?style=flat-square)](./SECURITY.md)
 
@@ -36,6 +36,7 @@
    - [`generateUPIQR`](#generateupiqrrequest--upi-qr-code)
    - [`buildUPIUri`](#buildupiurirequest--upi-payment-link)
    - [`buildIntentLinks`](#buildintentlinksupiuri--app-deep-links)
+   - [`buildGooglePayUPIRequest`](#buildgooglepayupirequestoptions--google-pay-api-for-india-v20-upi)
    - [`client.createPayment`](#clientcreatepaymentrequest--initiate-psp-payment)
    - [`client.checkStatus`](#clientcheckstatusorderid-options--confirm-payment-status)
    - [`client.verifyWebhook`](#clientverifywebhookpayload-signature-options--authenticate-webhook)
@@ -611,6 +612,26 @@ const links = buildIntentLinks(upiUri);
 - **Google Pay (`gpay://` vs `tez://`):** `tez://` is the legacy Google Tez scheme kept for backward compatibility (`links.gpay`). Newer iOS builds prefer `gpay://upi/pay?...` (`links.gpayApp`). On iOS apps, whitelist `gpay`, `tez`, `phonepe`, `paytmmp`, and `upi` in `Info.plist` under `LSApplicationQueriesSchemes`.
 - **Android Chrome / WebViews:** Prefer `links.generic` (`upi://pay?...`) or `links.androidIntent` (`intent://pay?...#Intent;scheme=upi;end`) so Android opens the system UPI chooser reliably.
 - **In-app browsers (Instagram, WhatsApp, Facebook WebViews):** Many embedded WebViews block custom URL schemes (`phonepe://`, `tez://`, `upi://`). Always display the QR code (`qr.qrImage`) or an "Open in browser" fallback.
+
+### `buildGooglePayUPIRequest(options)` — Google Pay API for India (`v2.0` `UPI`)
+
+Builds a validated `PaymentDataRequest` payload for Google Pay's official client-side `pay.js` / `loadPaymentData()` flow:
+
+```typescript
+import { buildGooglePayUPIRequest } from 'upipay'; // or '@upipay/qr'
+
+const paymentDataRequest = buildGooglePayUPIRequest({
+  vpa: 'merchant@okhdfcbank',
+  name: 'My Store',
+  amount: 499.5,
+  orderId: 'ORD_GPAY_1',
+  mc: '5411', // 4-digit Merchant Category Code (required)
+  referenceUrl: 'https://mystore.com/orders/ORD_GPAY_1', // HTTPS required
+  note: 'Order #1',
+});
+```
+
+> **Why there is no `GPayAdapter`:** Google Pay for Business India does **not** provide a standalone server-to-server payment/webhook/refund REST API — it operates as a client-side checkout trigger backed by an acquiring bank or licensed PSP (`phonepe-v2` / `paytm`). Rather than shipping a fake/dummy adapter, UPIPay exposes the official `buildGooglePayUPIRequest()` builder and recommends server-side verification through your PSP or acquiring bank.
 
 ### `client.createPayment(request)` — Initiate PSP Payment
 
@@ -1388,7 +1409,7 @@ upipay/
 │       │   ├── upi/
 │       │   │   └── qr.ts     # Re-export of @upipay/qr (preserves upipay/qr subpath)
 │       │   └── utils/        # crypto, currency, ip-guard, logger, retry, sanitize, validation
-│       └── tests/            # Client, mocked HTTP adapter (v1, v2, Paytm), and security tests (157 total)
+│       └── tests/            # Client, mocked HTTP adapter (v1, v2, Paytm), and security tests (162 total)
 ├── examples/
 │   └── node-server/          # Type-checked zero-dependency Node HTTP server example
 ├── tsconfig.base.json        # Shared strict TypeScript compiler options (noUnusedLocals/Parameters)
