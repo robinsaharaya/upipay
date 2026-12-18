@@ -8,7 +8,7 @@ on:
 
 jobs:
   test:
-    name: Test (Node ${{ matrix.node-version }})
+    name: Build & Test (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -23,13 +23,13 @@ jobs:
           cache: 'npm'
 
       - run: npm ci
-      - run: npx tsc --noEmit
-      - run: npm test
       - run: npm run build
-      - run: npm pack --dry-run
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run pack:dry-run
 
   publish:
-    name: Publish to npm
+    name: Publish upipay to npm
     needs: test
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
@@ -49,11 +49,16 @@ jobs:
       - run: npm ci
       - run: npm run build
 
-      # Check if version has changed before publishing
+      - name: Copy root package docs into packages/upipay
+        run: |
+          cp README.md packages/upipay/README.md
+          cp LICENSE packages/upipay/LICENSE
+          cp CHANGELOG.md packages/upipay/CHANGELOG.md
+
       - name: Check if version already published
         id: version_check
         run: |
-          PACKAGE_VERSION=$(node -p "require('./package.json').version")
+          PACKAGE_VERSION=$(node -p "require('./packages/upipay/package.json').version")
           echo "version=$PACKAGE_VERSION" >> $GITHUB_OUTPUT
           if npm view upipay@$PACKAGE_VERSION version 2>/dev/null; then
             echo "exists=true" >> $GITHUB_OUTPUT
@@ -67,6 +72,7 @@ jobs:
 
       - name: Publish to npm
         if: steps.version_check.outputs.exists == 'false'
+        working-directory: packages/upipay
         run: npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

@@ -1,0 +1,43 @@
+name: Bug report
+description: Report a bug in upipay or @upipay/qr
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What happened and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: package
+    attributes:
+      label: Package & version
+      placeholder: "upipay@1.0.0 / @upipay/qr@1.0.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - PhonePe adapter
+        - Paytm adapter
+        - UPI QR / deep links
+        - Webhook verification
+        - Validation / utils
+        - Docs / other
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Minimal code snippet (do NOT include real merchant keys or salt keys!)
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: "Node 20.x, macOS/Linux/iOS/Android"
