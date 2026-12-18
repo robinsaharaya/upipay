@@ -3,12 +3,12 @@
 // ============================================================================
 
 /**
- * Supported free PSP providers.
- * These provide merchant APIs with ZERO transaction fees.
- * - 'phonepe': PhonePe Business (https://business.phonepe.com)
- * - 'paytm': Paytm Business (https://business.paytm.com)
+ * Supported PSP providers.
+ * - 'phonepe-v2': PhonePe PG v2 OAuth2 API (recommended for all new PhonePe merchants)
+ * - 'phonepe':    PhonePe Business v1 Salt-Key API (legacy, deprecated by PhonePe)
+ * - 'paytm':      Paytm Business API (https://business.paytm.com)
  */
-export type Provider = 'phonepe' | 'paytm';
+export type Provider = 'phonepe' | 'phonepe-v2' | 'paytm';
 
 /**
  * Environment mode.
@@ -46,9 +46,9 @@ export interface UPIPayConfig {
   environment: Environment;
 
   /**
-   * Provider-specific merchant credentials (from dashboard, always free).
-   * Use the correct shape for your provider:
-   * - PhonePe: { merchantId, saltKey, saltIndex }
+   * Provider-specific merchant credentials (from dashboard).
+   * - PhonePe v2: { clientId, clientSecret, clientVersion, webhookUsername?, webhookPassword? }
+   * - PhonePe v1 (legacy): { merchantId, saltKey, saltIndex }
    * - Paytm: { merchantId, merchantKey, website? }
    */
   credentials: Record<string, string>;
@@ -341,6 +341,29 @@ export interface RefundResponse {
   rawResponse: unknown;
 }
 
+/**
+ * Options for checking refund status.
+ */
+export interface CheckRefundStatusOptions {
+  /**
+   * Original order ID associated with the refund.
+   * Required for Paytm `/v2/refund/status`.
+   */
+  originalOrderId?: string;
+
+  /**
+   * Total number of attempts including the initial call.
+   * @default 3
+   */
+  maxRetries?: number;
+
+  /**
+   * Base delay in milliseconds for exponential back-off.
+   * @default 1000
+   */
+  retryDelayMs?: number;
+}
+
 // ============================================================================
 // Provider Credential Shapes
 // ============================================================================
@@ -354,6 +377,26 @@ export interface PhonePeCredentials {
 
   /** Salt Index (usually '1') */
   saltIndex: string;
+}
+
+/**
+ * PhonePe PG v2 OAuth2 credentials (from PhonePe Business Dashboard → Developer Settings).
+ */
+export interface PhonePeV2Credentials {
+  /** OAuth2 Client ID */
+  clientId: string;
+
+  /** OAuth2 Client Secret */
+  clientSecret: string;
+
+  /** OAuth2 Client Version (e.g. '1') */
+  clientVersion: string;
+
+  /** Optional webhook Basic-SHA256 username configured in PhonePe dashboard */
+  webhookUsername?: string;
+
+  /** Optional webhook Basic-SHA256 password configured in PhonePe dashboard */
+  webhookPassword?: string;
 }
 
 export interface PaytmCredentials {

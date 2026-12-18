@@ -10,7 +10,17 @@ export { UPIPayError, InvalidConfigError };
 
 /** Payment creation or verification failed */
 export class PaymentError extends UPIPayError {
-  constructor(message: string, options: { provider?: string; isRetriable?: boolean; cause?: unknown } = {}) {
+  constructor(
+    message: string,
+    options: {
+      provider?: string;
+      isRetriable?: boolean;
+      statusCode?: number;
+      providerCode?: string;
+      retryAfterMs?: number;
+      cause?: unknown;
+    } = {},
+  ) {
     super(message, { code: 'PAYMENT_ERROR', ...options });
     this.name = 'PaymentError';
   }
@@ -34,7 +44,17 @@ export class NetworkError extends UPIPayError {
 
 /** Refund initiation or status check failed */
 export class RefundError extends UPIPayError {
-  constructor(message: string, options: { provider?: string; isRetriable?: boolean; cause?: unknown } = {}) {
+  constructor(
+    message: string,
+    options: {
+      provider?: string;
+      isRetriable?: boolean;
+      statusCode?: number;
+      providerCode?: string;
+      retryAfterMs?: number;
+      cause?: unknown;
+    } = {},
+  ) {
     super(message, { code: 'REFUND_ERROR', ...options });
     this.name = 'RefundError';
   }

@@ -157,9 +157,17 @@ function resolveIp(req: WebhookRequest, trustProxy: boolean): string | undefined
 export interface WebhookGuardOptions {
   /**
    * Additional CIDR ranges to allow alongside the PSP defaults.
-   * Useful for including your own staging egress IPs during QA.
+   * Useful for including your own staging egress IPs during QA or newly
+   * published PSP ranges before upgrading the SDK.
    */
   additionalCidrs?: string[];
+
+  /**
+   * When `true`, replaces the built-in PSP CIDR list with `additionalCidrs`
+   * instead of appending to it. Useful if a PSP rotates its egress IPs.
+   * @default false
+   */
+  replaceDefaults?: boolean;
 
   /**
    * Set to `true` only when your application runs behind a trusted reverse
@@ -203,8 +211,8 @@ export interface WebhookGuardOptions {
 export function createPhonePeWebhookGuard(
   options: WebhookGuardOptions = {},
 ): (req: WebhookRequest, res: WebhookResponse, next: NextFunction) => void {
-  const { additionalCidrs = [], trustProxy = false, onBlocked } = options;
-  const cidrs = [...PHONEPE_ALLOWED_CIDRS, ...additionalCidrs];
+  const { additionalCidrs = [], replaceDefaults = false, trustProxy = false, onBlocked } = options;
+  const cidrs = replaceDefaults ? [...additionalCidrs] : [...PHONEPE_ALLOWED_CIDRS, ...additionalCidrs];
 
   return function phonePeWebhookGuard(req, res, next) {
     const ip = resolveIp(req, trustProxy);
@@ -243,8 +251,8 @@ export function createPhonePeWebhookGuard(
 export function createPaytmWebhookGuard(
   options: WebhookGuardOptions = {},
 ): (req: WebhookRequest, res: WebhookResponse, next: NextFunction) => void {
-  const { additionalCidrs = [], trustProxy = false, onBlocked } = options;
-  const cidrs = [...PAYTM_ALLOWED_CIDRS, ...additionalCidrs];
+  const { additionalCidrs = [], replaceDefaults = false, trustProxy = false, onBlocked } = options;
+  const cidrs = replaceDefaults ? [...additionalCidrs] : [...PAYTM_ALLOWED_CIDRS, ...additionalCidrs];
 
   return function paytmWebhookGuard(req, res, next) {
     const ip = resolveIp(req, trustProxy);

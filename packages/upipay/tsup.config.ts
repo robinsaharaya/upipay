@@ -15,6 +15,7 @@ export default defineConfig([
   {
     entry: {
       'adapters/phonepe': 'src/adapters/phonepe.ts',
+      'adapters/phonepe-v2': 'src/adapters/phonepe-v2.ts',
       'adapters/paytm': 'src/adapters/paytm.ts',
       'upi/qr': 'src/upi/qr.ts',
       'utils/index': 'src/utils/index.ts',

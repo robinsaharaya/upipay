@@ -12,6 +12,7 @@
 //
 // Cost: ₹0 per transaction (0% MDR on UPI as per govt mandate)
 
+import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import type { IPSPAdapter } from '../interfaces/psp-adapter.js';
 import type {
@@ -27,6 +28,7 @@ import type {
   WebhookEvent,
   CheckStatusOptions,
   CreateRefundRequest,
+  CheckRefundStatusOptions,
   RefundResponse,
   RefundStatus,
 } from '../types.js';
@@ -35,7 +37,7 @@ import { constantTimeEqual, isTimestampFresh } from '../utils/crypto.js';
 import { validateSaltIndex, normalizePhoneNumber } from '../utils/validation.js';
 import { Logger } from '../utils/logger.js';
 import { sanitizePspError } from '../utils/sanitize.js';
-import { withRetry } from '../utils/retry.js';
+import { withRetry, parseRetryAfterMs } from '../utils/retry.js';
 
 const BASE_URLS = {
   sandbox: 'https://api-preprod.phonepe.com/apis/pg-sandbox',
@@ -117,16 +119,13 @@ export class PhonePeAdapter implements IPSPAdapter {
       const base64Payload = Buffer.from(payloadJson).toString('base64');
       const checksum = this.generateChecksum(base64Payload, '/pg/v1/pay');
 
-      // Build outbound headers. `X-IDEMPOTENCY-KEY` prevents PhonePe from
-      // creating a second payment session when the same request is retried
-      // after a network failure before the response was received.
+      // Build outbound headers. Auto-generate `X-IDEMPOTENCY-KEY` when omitted
+      // so PhonePe avoids duplicate payment sessions on network retries.
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
         'X-VERIFY': checksum,
+        'X-IDEMPOTENCY-KEY': request.idempotencyKey ?? randomUUID(),
       };
-      if (request.idempotencyKey) {
-        headers['X-IDEMPOTENCY-KEY'] = request.idempotencyKey;
-      }
 
       const response = await fetch(`${this.baseUrl}/pg/v1/pay`, {
         method: 'POST',
@@ -139,7 +138,12 @@ export class PhonePeAdapter implements IPSPAdapter {
         const errorBody = await response.text();
         throw new PaymentError(
           `PhonePe API error (${response.status}): ${sanitizePspError(errorBody)}`,
-          { provider: 'phonepe', isRetriable: response.status >= 500 },
+          {
+            provider: 'phonepe',
+            statusCode: response.status,
+            retryAfterMs: parseRetryAfterMs(response.headers.get('retry-after')),
+            isRetriable: response.status >= 500 || response.status === 429,
+          },
         );
       }
 
@@ -191,7 +195,12 @@ export class PhonePeAdapter implements IPSPAdapter {
         const errorBody = await response.text();
         throw new PaymentError(
           `PhonePe status API error (${response.status}): ${sanitizePspError(errorBody)}`,
-          { provider: 'phonepe', isRetriable: response.status >= 500 },
+          {
+            provider: 'phonepe',
+            statusCode: response.status,
+            retryAfterMs: parseRetryAfterMs(response.headers.get('retry-after')),
+            isRetriable: response.status >= 500 || response.status === 429,
+          },
         );
       }
 
@@ -397,7 +406,12 @@ export class PhonePeAdapter implements IPSPAdapter {
         const errorBody = await response.text();
         throw new RefundError(
           `PhonePe refund API error (${response.status}): ${sanitizePspError(errorBody)}`,
-          { provider: 'phonepe', isRetriable: response.status >= 500 },
+          {
+            provider: 'phonepe',
+            statusCode: response.status,
+            retryAfterMs: parseRetryAfterMs(response.headers.get('retry-after')),
+            isRetriable: response.status >= 500 || response.status === 429,
+          },
         );
       }
 
@@ -420,6 +434,28 @@ export class PhonePeAdapter implements IPSPAdapter {
       const wrapped = wrapProviderError(error, 'Failed to initiate refund', 'phonepe');
       throw new RefundError(wrapped.message, { provider: 'phonepe', cause: error });
     }
+  }
+
+  /**
+   * Check the status of a PhonePe v1 refund via `/pg/v1/status/{merchantId}/{refundId}`.
+   */
+  async checkRefundStatus(refundId: string, options?: CheckRefundStatusOptions): Promise<RefundResponse> {
+    this.logger.debug('Checking refund status via PhonePe', { refundId });
+    const status = await this.checkStatus(refundId, {
+      maxRetries: options?.maxRetries,
+      retryDelayMs: options?.retryDelayMs,
+    });
+    const rawCode = (status.rawResponse as PhonePeStatusResponse | undefined)?.code;
+    const refundStatus = this.mapRefundStatus(rawCode);
+    return {
+      success: refundStatus === 'SUCCESS',
+      status: refundStatus,
+      refundId,
+      originalOrderId: options?.originalOrderId ?? '',
+      amount: status.amount,
+      providerRefundId: status.transactionId,
+      rawResponse: status.rawResponse,
+    };
   }
 
   // ─── Private Helpers ───────────────────────────────────────────────

@@ -26,6 +26,7 @@ import type {
   WebhookEvent,
   CheckStatusOptions,
   CreateRefundRequest,
+  CheckRefundStatusOptions,
   RefundResponse,
   RefundStatus,
 } from '../types.js';
@@ -34,7 +35,7 @@ import { isTimestampFresh, getPaytmParamsString, generatePaytmChecksum, verifyPa
 import { normalizePhoneNumber, validatePaytmMerchantKey } from '../utils/validation.js';
 import { Logger } from '../utils/logger.js';
 import { sanitizePspError } from '../utils/sanitize.js';
-import { withRetry } from '../utils/retry.js';
+import { withRetry, parseRetryAfterMs } from '../utils/retry.js';
 
 const BASE_URLS = {
   sandbox: 'https://securestage.paytmpayments.com',
@@ -134,7 +135,12 @@ export class PaytmAdapter implements IPSPAdapter {
         const errorBody = await response.text();
         throw new PaymentError(
           `Paytm API error (${response.status}): ${sanitizePspError(errorBody)}`,
-          { provider: 'paytm', isRetriable: response.status >= 500 },
+          {
+            provider: 'paytm',
+            statusCode: response.status,
+            retryAfterMs: parseRetryAfterMs(response.headers.get('retry-after')),
+            isRetriable: response.status >= 500 || response.status === 429,
+          },
         );
       }
 
@@ -193,7 +199,12 @@ export class PaytmAdapter implements IPSPAdapter {
         const errorBody = await response.text();
         throw new PaymentError(
           `Paytm status API error (${response.status}): ${sanitizePspError(errorBody)}`,
-          { provider: 'paytm', isRetriable: response.status >= 500 },
+          {
+            provider: 'paytm',
+            statusCode: response.status,
+            retryAfterMs: parseRetryAfterMs(response.headers.get('retry-after')),
+            isRetriable: response.status >= 500 || response.status === 429,
+          },
         );
       }
 
@@ -400,7 +411,12 @@ export class PaytmAdapter implements IPSPAdapter {
         const errorBody = await response.text();
         throw new RefundError(
           `Paytm refund API error (${response.status}): ${sanitizePspError(errorBody)}`,
-          { provider: 'paytm', isRetriable: response.status >= 500 },
+          {
+            provider: 'paytm',
+            statusCode: response.status,
+            retryAfterMs: parseRetryAfterMs(response.headers.get('retry-after')),
+            isRetriable: response.status >= 500 || response.status === 429,
+          },
         );
       }
 
@@ -421,6 +437,77 @@ export class PaytmAdapter implements IPSPAdapter {
     } catch (error) {
       if (error instanceof RefundError) throw error;
       const wrapped = wrapProviderError(error, 'Failed to initiate refund', 'paytm');
+      throw new RefundError(wrapped.message, { provider: 'paytm', cause: error });
+    }
+  }
+
+  /**
+   * Check the status of a Paytm refund via `/v2/refund/status`.
+   * Requires `options.originalOrderId`.
+   */
+  async checkRefundStatus(refundId: string, options?: CheckRefundStatusOptions): Promise<RefundResponse> {
+    if (!options?.originalOrderId) {
+      throw new RefundError(
+        'Paytm checkRefundStatus requires options.originalOrderId.',
+        { provider: 'paytm', isRetriable: false },
+      );
+    }
+    this.logger.debug('Checking refund status via Paytm', { refundId, originalOrderId: options.originalOrderId });
+
+    return withRetry(
+      () => this.fetchRefundStatus(refundId, options.originalOrderId!),
+      { maxAttempts: options.maxRetries ?? 3, baseDelayMs: options.retryDelayMs ?? 1000 },
+    );
+  }
+
+  private async fetchRefundStatus(refundId: string, originalOrderId: string): Promise<RefundResponse> {
+    try {
+      const body = {
+        mid: this.credentials.merchantId,
+        orderId: originalOrderId,
+        refId: refundId,
+      };
+      const bodyString = stableStringify(body);
+      const signature = generatePaytmChecksum(bodyString, this.credentials.merchantKey);
+      const rawRequestBody = `{"body":${bodyString},"head":${JSON.stringify({ signature })}}`;
+
+      const response = await fetch(`${this.baseUrl}/v2/refund/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: rawRequestBody,
+        signal: AbortSignal.timeout(this.timeout),
+      });
+
+      if (!response.ok) {
+        const errorBody = await response.text();
+        throw new RefundError(
+          `Paytm refund status API error (${response.status}): ${sanitizePspError(errorBody)}`,
+          {
+            provider: 'paytm',
+            statusCode: response.status,
+            retryAfterMs: parseRetryAfterMs(response.headers.get('retry-after')),
+            isRetriable: response.status >= 500 || response.status === 429,
+          },
+        );
+      }
+
+      const result = await response.json() as PaytmRefundResponse;
+      const refundStatus = this.mapRefundStatus(result?.body?.resultInfo?.resultStatus);
+      const parsedAmount = result?.body?.refundAmount ? parseFloat(result.body.refundAmount) : NaN;
+      const amountInPaise = Number.isFinite(parsedAmount) ? Math.round(parsedAmount * 100) : 0;
+
+      return {
+        success: refundStatus === 'SUCCESS',
+        status: refundStatus,
+        refundId,
+        originalOrderId,
+        amount: amountInPaise,
+        providerRefundId: result?.body?.refundId,
+        rawResponse: result,
+      };
+    } catch (error) {
+      if (error instanceof RefundError) throw error;
+      const wrapped = wrapProviderError(error, 'Failed to check refund status', 'paytm');
       throw new RefundError(wrapped.message, { provider: 'paytm', cause: error });
     }
   }
@@ -481,6 +568,7 @@ interface PaytmRefundResponse {
   body: {
     resultInfo: { resultStatus: string; resultCode: string; resultMsg: string };
     refundId?: string;
+    refundAmount?: string;
     txnAmount?: string;
   };
 }

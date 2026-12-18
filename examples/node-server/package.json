@@ -1,7 +1,7 @@
 {
   "name": "@upipay/example-node-server",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Type-checked minimal Node.js HTTP server example showing UPIPay QR, deep links, and webhook verification.",
   "type": "module",
   "scripts": {
@@ -9,6 +9,6 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "upipay": "1.1.0"
+    "upipay": "1.2.0"
   }
 }

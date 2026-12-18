@@ -40,10 +40,12 @@ export type {
   WebhookVerifyOptions,
   CheckStatusOptions,
   PhonePeCredentials,
+  PhonePeV2Credentials,
   PaytmCredentials,
   // Refund
   RefundStatus,
   CreateRefundRequest,
+  CheckRefundStatusOptions,
   RefundResponse,
 } from './types.js';
 
@@ -62,6 +64,7 @@ export type { IPSPAdapter } from './interfaces/psp-adapter.js';
 
 // ─── Adapters (for direct use) ───────────────────────────────────────
 export { PhonePeAdapter } from './adapters/phonepe.js';
+export { PhonePeV2Adapter } from './adapters/phonepe-v2.js';
 export { PaytmAdapter } from './adapters/paytm.js';
 
 // ─── Webhook Origin Guards ───────────────────────────────────────────

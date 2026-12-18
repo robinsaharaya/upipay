@@ -12,6 +12,7 @@ import type {
   WebhookEvent,
   CheckStatusOptions,
   CreateRefundRequest,
+  CheckRefundStatusOptions,
   RefundResponse,
 } from '../types.js';
 
@@ -53,4 +54,10 @@ export interface IPSPAdapter {
    * customer's session is not involved.
    */
   createRefund?(request: CreateRefundRequest): Promise<RefundResponse>;
+
+  /**
+   * Check the current status of a previously initiated refund.
+   * Use this when `createRefund()` returns `PENDING`.
+   */
+  checkRefundStatus?(refundId: string, options?: CheckRefundStatusOptions): Promise<RefundResponse>;
 }
