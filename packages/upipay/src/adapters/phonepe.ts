@@ -13,7 +13,7 @@
 // Cost: ₹0 per transaction (0% MDR on UPI as per govt mandate)
 
 import { randomUUID } from 'node:crypto';
-import { createHash } from 'node:crypto';
+import { sha256 } from '../utils/crypto.js';
 import type { IPSPAdapter } from '../interfaces/psp-adapter.js';
 import type {
   CreatePaymentRequest,
@@ -462,16 +462,12 @@ export class PhonePeAdapter implements IPSPAdapter {
 
   /** Generate PhonePe X-VERIFY checksum: SHA256(base64Payload + path + saltKey) + ### + saltIndex */
   private generateChecksum(base64Payload: string, path: string): string {
-    const data = base64Payload + path + this.credentials.saltKey;
-    const hash = createHash('sha256').update(data).digest('hex');
-    return `${hash}###${this.credentials.saltIndex}`;
+    return `${sha256(base64Payload + path + this.credentials.saltKey)}###${this.credentials.saltIndex}`;
   }
 
   /** Generate callback verification checksum: SHA256(response + saltKey) + ### + saltIndex */
   private generateCallbackChecksum(response: string): string {
-    const data = response + this.credentials.saltKey;
-    const hash = createHash('sha256').update(data).digest('hex');
-    return `${hash}###${this.credentials.saltIndex}`;
+    return `${sha256(response + this.credentials.saltKey)}###${this.credentials.saltIndex}`;
   }
 
   private mapStatus(code?: string): PaymentStatus {

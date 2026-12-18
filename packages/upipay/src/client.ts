@@ -16,7 +16,6 @@ import type {
   UPIIntentLink,
   Provider,
   Environment,
-  UPIPayOptions,
   WebhookVerifyOptions,
   WebhookEvent,
   CheckStatusOptions,

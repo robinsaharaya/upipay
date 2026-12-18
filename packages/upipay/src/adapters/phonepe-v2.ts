@@ -9,7 +9,6 @@
 // - Refund status: GET  /payments/v2/refund/{merchantRefundId}/status
 // - Webhooks:      Authorization header = SHA256(webhookUsername + ":" + webhookPassword)
 
-import { createHash } from 'node:crypto';
 import type { IPSPAdapter } from '../interfaces/psp-adapter.js';
 import type {
   CreatePaymentRequest,
@@ -29,7 +28,7 @@ import type {
   RefundStatus,
 } from '../types.js';
 import { PaymentError, RefundError, InvalidConfigError, wrapProviderError } from '../errors.js';
-import { constantTimeEqual, isTimestampFresh } from '../utils/crypto.js';
+import { constantTimeEqual, isTimestampFresh, sha256 } from '../utils/crypto.js';
 import { Logger } from '../utils/logger.js';
 import { sanitizePspError } from '../utils/sanitize.js';
 import { withRetry, parseRetryAfterMs } from '../utils/retry.js';
@@ -199,9 +198,9 @@ export class PhonePeV2Adapter implements IPSPAdapter {
     }
 
     try {
-      const expectedHash = createHash('sha256')
-        .update(`${webhookUsername}:${webhookPassword}`)
-        .digest('hex');
+      // Protocol-mandated header digest (NOT a stored user password hash):
+      // PhonePe PG v2 specifies Authorization = SHA256(username + ":" + password).
+      const expectedHash = sha256(`${webhookUsername}:${webhookPassword}`);
 
       const incoming = signature.trim().replace(/^SHA256\s+/i, '');
       if (!constantTimeEqual(expectedHash.toLowerCase(), incoming.toLowerCase())) {
