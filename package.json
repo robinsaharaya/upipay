@@ -1,7 +1,7 @@
 {
   "name": "upipay-monorepo",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Zero-commission UPI Payment Gateway SDK monorepo — upipay SDK, @upipay/qr standalone QR module, and examples.",
   "author": "Robin Saharaya <robinsaharaya@gmail.com> (https://github.com/robinsaharaya)",
   "license": "MIT",

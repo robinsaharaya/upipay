@@ -13,7 +13,7 @@ body:
     id: package
     attributes:
       label: Package & version
-      placeholder: "upipay@1.0.0 / @upipay/qr@1.0.0"
+      placeholder: "upipay@1.1.0 / @upipay/qr@1.1.0"
     validations:
       required: true
   - type: dropdown
