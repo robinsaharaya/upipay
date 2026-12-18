@@ -7,6 +7,28 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- **Paytm wire-body signature mismatch**: `createPayment()`, `checkStatus()`, and `createRefund()` now embed the exact `stableStringify(body)` string signed by the checksum directly in the HTTP JSON payload instead of re-serializing `body` in insertion order
+- **Paytm refund endpoint**: updated `createRefund()` from `/v3/order/refund` to the official `/refund/apply` endpoint
+- **Paytm `head.txnSToken`**: removed unsupported `txnSToken` input field from `initiateTransaction` (`txnToken` is returned by Paytm, not supplied as an idempotency header)
+- **Paytm webhook checksum fallback**: allow passing `''` as the `signature` argument when `CHECKSUMHASH` is present inside the webhook payload (still rejects missing/invalid/oversized checksums)
+- **Paytm URL encoding & key validation**: URL-encode `mid`, `orderId`, and `txnToken`; guard `parseFloat(txnAmount)` against `NaN`; validate `merchantKey` length (`>= 16`) in `PaytmAdapter` constructor
+- **PhonePe status & refund fixes**: URL-encode `merchantId` and `orderId` in `checkStatus()`, return actual `result.success` instead of hardcoded `true`, map `AUTHORIZATION_FAILED`/`TRANSACTION_NOT_FOUND` to `FAILED` and `PAYMENT_DECLINED`/`TIMED_OUT` refund codes to `FAILED`, omit empty `callbackUrl` on refund requests, and add optional `callbackUrl` to `CreateRefundRequest`
+- **PhonePe v1 deprecation notice**: document that PhonePe deprecated v1 (`saltKey`/`saltIndex`, `/pg/v1/*`) in favor of v2 OAuth2 (`/checkout/v2/*`)
+- **Network timeout retries**: `wrapError()` in both adapters now treats `TimeoutError`, `AbortError`, `ECONNRESET`, and `ENOTFOUND` as retriable `NetworkError`
+- **Indian phone number validation**: `validatePaymentRequest()` now normalizes via `normalizePhoneNumber()` first, fixing rejection of valid 10-digit numbers starting with `91` (e.g. `9123456789`) and supporting `0`/`091` prefixes
+- **URL, timeout, config, and refund validation**: parse URLs with `new URL()` (rejecting invalid URLs and non-HTTP/HTTPS schemes), check `Number.isFinite` for timeout and QR amount, trim placeholder checks, reject array `credentials`, validate `mc` (4-digit MCC) and `mode`, validate `refund` requests in `client.createRefund()`
+- **QR & deep link hardening**: `buildUPIUri()` now calls `validateQRRequest()`; `buildIntentLinks()` validates `upi://pay?` prefix and adds optional `gpayApp` (`gpay://upi/pay?...`) and `androidIntent` (`intent://pay?...#Intent;scheme=upi;end`) links alongside existing fields
+- **Currency precision**: `rupeesToPaise()` now parses whole/fractional digits as integers (fixing `rupeesToPaise(1.005) === 100` → `101`) and throws `TypeError` for `Infinity`/`-Infinity`
+- **IP guard & utilities**: strict IPv4 octet regex, trim IP before matching, flatten comma-separated `X-Forwarded-For` arrays; clamp `withRetry()` options; omit `undefined` object keys in `stableStringify()`
+
+### Changed
+- **Documentation**: updated repository URLs and author metadata to `Robin Saharaya <robinsaharaya@gmail.com>` (`robinsaharaya/upipay`); clarified PhonePe PG pricing vs zero-MDR policy and free alternatives (Issue #1); added UPI deep-linking troubleshooting for GPay/PhonePe/Paytm on Android, iOS, and personal vs merchant VPAs (Issue #2); fixed Paytm checksum description and Fastify/NestJS webhook examples
+
+---
+
 ## [1.0.0] — 2026-06-03
 
 ### Initial release
@@ -18,7 +40,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `client.createPayment()` — initiates a hosted UPI payment session and returns a redirect URL
 - `client.checkStatus()` — queries PSP Status API to confirm final payment state; includes built-in exponential back-off (3 attempts, 1 s / 2 s / 4 s) on transient network failures
 - `client.verifyWebhook()` — authenticates PSP callbacks with HMAC-SHA256 / AES-128-CBC checksums using constant-time comparison (`crypto.timingSafeEqual`)
-- `client.createRefund()` — initiates full or partial refunds via PhonePe `/pg/v1/refund` and Paytm `/v3/order/refund`
+- `client.createRefund()` — initiates full or partial refunds via PhonePe `/pg/v1/refund` and Paytm `/refund/apply` (updated from `/v3/order/refund` in Unreleased)
 
 **UPI QR Code generation**
 - `generateUPIQR()` — NPCI-compliant PNG QR code (base64 data URL)
@@ -28,7 +50,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `buildIntentLinks()` — deep links for PhonePe, Google Pay, Paytm, and BHIM
 
 **Security controls**
-- Webhook replay protection enabled by default — stale webhooks (> 5 minutes) are rejected
+- Webhook replay protection is opt-in (`enableReplayProtection: true`) — stale webhooks (> 5 minutes) are rejected when enabled; DB idempotency on `transactionId` is recommended as the primary defense
 - `expectedAmount` verification in `verifyWebhook()` and `checkStatus()` — prevents amount-substitution attacks
 - `createPhonePeWebhookGuard()` / `createPaytmWebhookGuard()` — Express-compatible IP allowlisting middleware; requests from outside the PSP's published CIDR ranges are dropped at the transport layer before any cryptographic work is performed
 - `sanitizePspError()` — extracts only safe scalar fields from upstream error responses; prevents internal details from propagating into thrown errors or APM logs
@@ -40,7 +62,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Secret auto-redaction in all log output
 
 **Idempotency**
-- `idempotencyKey` field on `CreatePaymentRequest` — forwarded as `X-IDEMPOTENCY-KEY` (PhonePe) and `head.txnSToken` (Paytm) to prevent duplicate sessions on network retries
+- `idempotencyKey` field on `CreatePaymentRequest` — forwarded as `X-IDEMPOTENCY-KEY` on PhonePe to prevent duplicate sessions on network retries
 
 **Utilities**
 - `rupeesToPaise()` — float-safe rupee-to-paise conversion (`5.99 × 100 = 599`, not `599.0000000000001`)
@@ -69,4 +91,4 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 > This is a **stable v1 release**. The public API (`UPIPay`, `generateUPIQR`, all exported types) is considered stable and will not change without a major version bump.
 
-[1.0.0]: https://github.com/iamrobinsharaya/upipay/releases/tag/v1.0.0
+[1.0.0]: https://github.com/robinsaharaya/upipay/releases/tag/v1.0.0

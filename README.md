@@ -8,7 +8,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg?style=flat-square)](https://opensource.org/licenses/MIT)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.4+-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![JavaScript](https://img.shields.io/badge/JavaScript-ES2020+-F7DF1E?style=flat-square&logo=javascript&logoColor=black)](https://developer.mozilla.org/en-US/docs/Web/JavaScript)
-[![Tests](https://img.shields.io/badge/Tests-120%20passed-brightgreen?style=flat-square)](https://github.com/iamrobinsharaya/upipay)
+[![Tests](https://img.shields.io/badge/Tests-145%20passed-brightgreen?style=flat-square)](https://github.com/robinsaharaya/upipay)
 [![Zero Commission](https://img.shields.io/badge/Commission-₹0%20Forever-success?style=flat-square)](https://www.npmjs.com/package/upipay)
 [![Security](https://img.shields.io/badge/Security-Hardened-blueviolet?style=flat-square)](./SECURITY.md)
 
@@ -105,7 +105,11 @@ The Indian government mandated **0% MDR (Merchant Discount Rate)** on all standa
 
 *Note on PPI / Credit Cards:* Under NPCI guidelines, transactions paid via **Prepaid Payment Instruments (PPI)** like digital wallets (e.g. Paytm Wallet, PhonePe Wallet) or **Credit Cards linked to UPI** may attract interchange fees (typically 0.5%–1.1% for transactions above ₹2,000). Standard bank-account-based UPI transfers remain 100% free of charge for all amounts.
 
-PhonePe Business and Paytm Business expose **free, official merchant APIs** with full access to payment initiation, status checking, and webhook notifications. These APIs route transactions directly to the same underlying UPI network (NPCI) that paid aggregators connect to. But when you use a paid aggregator like Razorpay, they route the transaction through their own commercial gateway and charge you a platform fee/MDR for the integration layer and convenience.
+> **Important (PhonePe PG Pricing & API v2 Update):**
+> - **Pricing (Issue #1):** Standard **bank-to-bank UPI** carries 0% MDR under current Indian government policy, and PhonePe PG currently offers ₹0 setup/AMC plus promotional zero-fee periods. However, PhonePe's standard published PG rate is **1.99% + GST**, and promotional waivers are **limited-time / subject to merchant T&Cs**. Always verify active fees in your PhonePe/Paytm merchant dashboard before going live.
+> - **API v2 Migration:** PhonePe has deprecated its v1 `saltKey`/`saltIndex` (`X-VERIFY`, `/pg/v1/*`) API in favor of **PG v2 OAuth2** (`client_id`, `client_secret`, `client_version`, `/checkout/v2/*`). This SDK's `PhonePeAdapter` currently targets the legacy v1 API.
+
+PhonePe Business and Paytm Business expose **official merchant APIs** with full access to payment initiation, status checking, and webhook notifications. These APIs route transactions directly to the same underlying UPI network (NPCI) that paid aggregators connect to.
 
 **UPIPay removes that layer entirely.**
 
@@ -295,10 +299,12 @@ const qr = await generateUPIQR({
 
 // Build deep links that open a specific UPI app directly
 const links = buildIntentLinks(qr.upiUri);
-// links.phonepe → 'phonepe://pay?...'    (opens PhonePe)
-// links.gpay    → 'tez://upi/pay?...'   (opens Google Pay)
-// links.paytm   → 'paytmmp://pay?...'   (opens Paytm)
-// links.bhim    → 'upi://pay?...'       (opens BHIM / any UPI app)
+// links.phonepe       → 'phonepe://pay?...'                   (opens PhonePe)
+// links.gpay          → 'tez://upi/pay?...'                   (legacy Google Pay scheme)
+// links.gpayApp       → 'gpay://upi/pay?...'                  (modern Google Pay scheme, preferred on newer iOS)
+// links.paytm         → 'paytmmp://pay?...'                   (opens Paytm)
+// links.bhim          → 'upi://pay?...'                       (opens BHIM / generic chooser)
+// links.androidIntent → 'intent://pay?...#Intent;scheme=upi;end' (Android Chrome / WebView intent)
 ```
 
 > [!CAUTION]
@@ -431,7 +437,7 @@ const event = client.verifyWebhook(rawBody, signature);
 | Bank Account | ✅ Yes |
 | GST Certificate | ❌ Optional |
 
-> **Both are 100% free.** No setup fees, no annual charges, no per-transaction commission — mandated by the Government of India.
+> **Both offer free setup and zero AMC.** Standard bank-to-bank UPI transactions currently carry 0% MDR under Indian government policy, though payment gateways may apply promotional timeframes, volume thresholds, or fees on non-standard instruments (UPI Credit Card, PPI wallets > ₹2,000, cards, net banking). Verify your active plan terms inside your merchant dashboard.
 
 ---
 
@@ -549,11 +555,23 @@ const link = buildUPIUri({ vpa: 'shop@paytm', name: 'Shop', amount: 299, orderId
 
 ```typescript
 const links = buildIntentLinks(upiUri);
-// links.phonepe → 'phonepe://pay?...'
-// links.gpay    → 'tez://upi/pay?...'
-// links.paytm   → 'paytmmp://pay?...'
-// links.bhim    → 'upi://pay?...'
+// links.generic       → 'upi://pay?...'
+// links.phonepe       → 'phonepe://pay?...'
+// links.gpay          → 'tez://upi/pay?...'
+// links.gpayApp       → 'gpay://upi/pay?...'
+// links.paytm         → 'paytmmp://pay?...'
+// links.bhim          → 'upi://pay?...'
+// links.androidIntent → 'intent://pay?...#Intent;scheme=upi;end'
 ```
+
+#### Deep Linking Troubleshooting (GPay, PhonePe, Paytm)
+
+`upi://pay` and app-specific deep links still work, but real-world behavior depends on **VPA type**, **OS**, and **browser context**:
+
+- **Personal VPA (P2P) vs Merchant VPA (P2M):** Sending deep links with `mode=04`, `tr` (transaction ref), or locked `am` to a **personal** UPI ID frequently triggers security warnings, editable-amount fallbacks, or risk blocks in **Google Pay** and **PhonePe**. Use a verified **merchant/business VPA** (with a 4-digit `mc` Merchant Category Code) for commercial payments.
+- **Google Pay (`gpay://` vs `tez://`):** `tez://` is the legacy Google Tez scheme kept for backward compatibility (`links.gpay`). Newer iOS builds prefer `gpay://upi/pay?...` (`links.gpayApp`). On iOS apps, whitelist `gpay`, `tez`, `phonepe`, `paytmmp`, and `upi` in `Info.plist` under `LSApplicationQueriesSchemes`.
+- **Android Chrome / WebViews:** Prefer `links.generic` (`upi://pay?...`) or `links.androidIntent` (`intent://pay?...#Intent;scheme=upi;end`) so Android opens the system UPI chooser reliably.
+- **In-app browsers (Instagram, WhatsApp, Facebook WebViews):** Many embedded WebViews block custom URL schemes (`phonepe://`, `tez://`, `upi://`). Always display the QR code (`qr.qrImage`) or an "Open in browser" fallback.
 
 ### `client.createPayment(request)` — Initiate PSP Payment
 
@@ -945,7 +963,6 @@ app.post('/api/pay', express.json(), async (req, res) => {
     customerPhone: req.body.phone,
     callbackUrl:   `${process.env.APP_BASE_URL}/api/paytm-callback`,
     redirectUrl:   `${process.env.APP_BASE_URL}/payment/success`,
-    idempotencyKey: randomUUID(),
   });
 
   // Redirect user to Paytm checkout page
@@ -1035,15 +1052,15 @@ fastify.post('/api/webhook', async (request, reply) => {
   const rawBody = request.body as Buffer;
   const sig = (request.headers['x-verify'] ?? '') as string;
 
-  const event = client.verifyWebhook(rawBody, sig, {
-    expectedAmount: await db.getOrderAmount((JSON.parse(rawBody.toString()) as any).orderId ?? ''),
-  });
-
+  // Step 1: Verify cryptographic signature FIRST before touching DB or trusting payload
+  const event = client.verifyWebhook(rawBody, sig);
   if (!event.verified) return reply.status(401).send();
 
-  const status = await client.checkStatus(event.orderId, {
-    expectedAmount: await db.getOrderAmount(event.orderId),
-  });
+  // Step 2: Load authoritative order amount from DB and verify via Status API
+  const expectedAmount = await db.getOrderAmount(event.orderId);
+  if (event.amount !== expectedAmount) return reply.status(400).send('Amount mismatch');
+
+  const status = await client.checkStatus(event.orderId, { expectedAmount });
   if (status.status === 'SUCCESS') await db.fulfil(event.orderId);
 
   return reply.send('OK');
@@ -1100,8 +1117,8 @@ export class PaymentService {
     });
   }
 
-  verifyWebhook(rawBody: Buffer, signature: string, expectedAmount: number): WebhookEvent {
-    return this.client.verifyWebhook(rawBody, signature, { expectedAmount });
+  verifyWebhook(rawBody: Buffer, signature: string, expectedAmount?: number): WebhookEvent {
+    return this.client.verifyWebhook(rawBody, signature, expectedAmount !== undefined ? { expectedAmount } : undefined);
   }
 
   async checkStatus(orderId: string, expectedAmount: number): Promise<PaymentStatusResponse> {
@@ -1135,13 +1152,18 @@ export class PaymentController {
     @Res() res: Response,
     @Headers('x-verify') signature: string,
   ) {
-    const order = await db.getOrderByPaymentRef(/* orderId from raw body */null);
+    // Verify cryptographic signature first before querying DB
     const event = this.paymentService.verifyWebhook(
-      req.rawBody!, signature, order?.totalPriceInPaise ?? 0,
+      req.rawBody!, signature,
     );
     if (!event.verified) return res.status(401).send();
 
-    if (!order?.fulfilled) {
+    const order = await db.getOrderByPaymentRef(event.orderId);
+    if (!order || event.amount !== order.totalPriceInPaise) {
+      return res.status(400).send('Invalid order or amount mismatch');
+    }
+
+    if (!order.fulfilled) {
       const status = await this.paymentService.checkStatus(
         event.orderId, order.totalPriceInPaise,
       );
@@ -1287,38 +1309,48 @@ UPIPay is an npm library and runs in Node.js. For non-JS backends:
 1. **Recommended** — Run a lightweight Node.js microservice that imports UPIPay and exposes `/create-payment` and `/verify-webhook` endpoints.
 2. **Manual implementation** — Implement the signature yourself:
    - **PhonePe**: `SHA256(base64Payload + apiPath + saltKey) + "###" + saltIndex`
-   - **Paytm**: `HMAC-SHA256(stableJSONString, merchantKey)` where keys are sorted alphabetically
+   - **Paytm**: `AES-128-CBC(SHA256(params + "|" + salt4) + salt4, merchantKey.slice(0, 16), "@@@@&&&&####$$$$")` (base64-encoded; see Paytm's official `paytmchecksum` library)
 
 ---
 
 ## Project Structure
 
+This repository is an **npm workspaces monorepo** with strict shared TypeScript config (`tsconfig.base.json`) and a single source of truth for QR/validation/errors (`@upipay/qr`):
+
 ```
 upipay/
-├── src/
-│   ├── client.ts             # UPIPay main class — start here
-│   ├── index.ts              # Public API barrel exports
-│   ├── types.ts              # All TypeScript interfaces and types
-│   ├── errors.ts             # Typed error classes (PaymentError, NetworkError, …)
-│   ├── interfaces/
-│   │   └── psp-adapter.ts    # IPSPAdapter interface (PhonePe & Paytm both implement this)
-│   ├── adapters/
-│   │   ├── phonepe.ts        # PhonePe Business adapter (free)
-│   │   └── paytm.ts          # Paytm Business adapter (free)
-│   ├── upi/
-│   │   └── qr.ts             # NPCI-compliant UPI QR code generator
-│   └── utils/
-│       ├── crypto.ts         # HMAC-SHA256, constant-time comparison, replay protection
-│       ├── currency.ts       # Float-safe rupee → paise conversion
-│       ├── ip-guard.ts       # Express middleware for PSP IP allowlisting
-│       ├── logger.ts         # Secret-masking structured logger
-│       ├── retry.ts          # Exponential backoff retry helper
-│       ├── sanitize.ts       # PSP error body sanitisation
-│       └── validation.ts     # Security-hardened input validation
-├── tests/                    # 120 tests — security, client, QR
+├── packages/
+│   ├── qr/                   # @upipay/qr — zero-credential, browser-safe UPI QR & deep links (SSOT)
+│   │   ├── src/
+│   │   │   ├── index.ts      # Public exports
+│   │   │   ├── qr.ts         # NPCI URI, intent links (gpay://, tez://, androidIntent), QR generators
+│   │   │   ├── types.ts      # UPIQRRequest, UPIQRResponse, UPIIntentLink
+│   │   │   ├── validation.ts # validateOrderId, validateQRRequest, MAX_AMOUNT_RUPEES
+│   │   │   └── errors.ts     # Base UPIPayError, InvalidConfigError
+│   │   └── tests/            # QR & deep-link unit tests
+│   └── upipay/               # upipay — published Node.js SDK (bundles @upipay/qr; 1 runtime dep: qrcode)
+│       ├── src/
+│       │   ├── client.ts     # UPIPay main class
+│       │   ├── index.ts      # Public API barrel exports
+│       │   ├── types.ts      # PSP, webhook, and refund types (re-exports QR types from @upipay/qr)
+│       │   ├── errors.ts     # Typed errors + wrapProviderError() SSOT helper
+│       │   ├── interfaces/
+│       │   │   └── psp-adapter.ts
+│       │   ├── adapters/
+│       │   │   ├── phonepe.ts # PhonePe Business adapter (legacy v1)
+│       │   │   └── paytm.ts   # Paytm Business adapter
+│       │   ├── upi/
+│       │   │   └── qr.ts     # Re-export of @upipay/qr (preserves upipay/qr subpath)
+│       │   └── utils/        # crypto, currency, ip-guard, logger, retry, sanitize, validation
+│       └── tests/            # Client, mocked HTTP adapter, and security tests
+├── examples/
+│   └── node-server/          # Type-checked zero-dependency Node HTTP server example
+├── tsconfig.base.json        # Shared strict TypeScript compiler options
+├── vitest.config.ts          # Monorepo-wide test runner
+├── .editorconfig / .nvmrc    # Editor and Node version standards
+├── .github/                  # CI matrix, Dependabot, CODEOWNERS, PR & issue templates
 ├── SECURITY.md               # Security policy and vulnerability reporting
-├── CONTRIBUTING.md           # Contribution guide
-└── .github/workflows/ci.yml  # CI: typecheck + test + build + conditional npm publish
+└── CONTRIBUTING.md           # Contribution guide
 ```
 
 ---
@@ -1329,9 +1361,19 @@ upipay/
 
 Yes. The Government of India mandated 0% MDR on UPI to encourage digital payments. You are using the open public infrastructure you are entitled to.
 
-### What happens if PhonePe or Paytm shut down their free API?
+### Is PhonePe Payment Gateway free forever, or only for a limited time? What are the alternatives?
 
-Their API access is legally mandated under the Payment and Settlement Systems Act (amended 2020). They cannot shut it down or start charging without government authorisation. Even if they tried, UPIPay's `IPSPAdapter` interface makes it trivial to add a new provider.
+Standard **bank-to-bank UPI** transactions currently have 0% MDR under Indian government policy, and PhonePe PG advertises ₹0 setup/AMC with promotional zero-fee periods. However, PhonePe PG's **standard published rate is 1.99% + GST**, and promotional zero-fee offers are **limited-time / subject to merchant T&Cs** (non-standard instruments like cards, net banking, corporate cards, and PPI wallets / Credit Card on UPI > ₹2,000 may also carry fees). Always confirm active rates in your merchant dashboard.
+
+Free / low-cost alternatives for UPI-only flows:
+- **Direct `upi://pay` QR / Intent URI (`upipay/qr`)** — 0% fee, no KYC/aggregator, manual/SMS/bank-statement reconciliation
+- **Paytm Business / PG** — 0% on eligible standard UPI plans (check dashboard tier & terms)
+- **Direct Bank Merchant UPI APIs** (HDFC, ICICI, Axis, SBI, Kotak) — direct bank settlement without third-party aggregators
+- **Flat-fee micro-gateways** (e.g. ₹1–₹3 flat per transaction instead of 2% percentage fees)
+
+### What happens if PhonePe or Paytm change their pricing or APIs?
+
+Government policy sets 0% MDR for standard bank-to-bank UPI, but individual PSPs can revise promotional gateway waivers, onboarding rules, or API versions (for example, PhonePe deprecated v1 Salt-Key APIs in favor of v2 OAuth2). UPIPay's `IPSPAdapter` interface makes it straightforward to swap or add new providers without rewriting your checkout logic.
 
 ### Is the money safe? Can PhonePe or Paytm hold my funds?
 
@@ -1398,6 +1440,6 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md). Contributions welcome for:
 
 **Made with 🇮🇳 for Indian developers. Stop paying per transaction.**
 
-[Report a Bug](https://github.com/iamrobinsharaya/upipay/issues) · [Request a Feature](https://github.com/iamrobinsharaya/upipay/issues) · [Security Disclosure](./SECURITY.md)
+[Report a Bug](https://github.com/robinsaharaya/upipay/issues) · [Request a Feature](https://github.com/robinsaharaya/upipay/issues) · [Security Disclosure](./SECURITY.md)
 
 </div>

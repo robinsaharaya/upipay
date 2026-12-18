@@ -5,10 +5,10 @@ Thanks for helping make free UPI payments accessible to every Indian developer! 
 ## Development Setup
 
 ```bash
-git clone https://github.com/iamrobinsharaya/upipay.git
+git clone https://github.com/robinsaharaya/upipay.git
 cd upipay
 npm install
-npm test          # Run tests (46 tests)
+npm test          # Run tests
 npm run typecheck # TypeScript check
 npm run build     # Build ESM + CJS + types
 ```
@@ -16,22 +16,20 @@ npm run build     # Build ESM + CJS + types
 ## Project Structure
 
 ```
-src/
-├── types.ts            # All TypeScript types
-├── errors.ts           # Custom error classes
-├── client.ts           # Main UPIPay class
-├── index.ts            # Public API exports
-├── interfaces/
-│   └── psp-adapter.ts  # PSP adapter interface
-├── adapters/
-│   ├── phonepe.ts      # PhonePe Business (free)
-│   └── paytm.ts        # Paytm Business (free)
-├── upi/
-│   └── qr.ts           # UPI QR code generator
-└── utils/
-    ├── crypto.ts        # HMAC, SHA256, constant-time compare
-    ├── logger.ts        # Secret-masking logger
-    └── validation.ts    # Input validation (security-hardened)
+packages/
+├── qr/                 # @upipay/qr — zero-credential, browser-safe UPI QR & deep links (SSOT)
+└── upipay/             # upipay — main SDK (bundles @upipay/qr; 1 runtime dep: qrcode)
+    └── src/
+        ├── types.ts
+        ├── errors.ts
+        ├── client.ts
+        ├── index.ts
+        ├── interfaces/psp-adapter.ts
+        ├── adapters/   # phonepe.ts, paytm.ts
+        ├── upi/qr.ts   # re-exports @upipay/qr
+        └── utils/      # crypto, currency, ip-guard, logger, retry, sanitize, validation
+examples/
+└── node-server/        # Type-checked minimal HTTP server example
 ```
 
 ## Adding a New Free PSP
