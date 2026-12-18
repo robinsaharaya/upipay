@@ -251,16 +251,16 @@ For pure UPI payment acceptance in India with full developer control, UPIPay is 
 | **No Middlemen** | Money flows directly: Customer Bank → NPCI → Your Bank |
 | **No Vendor Lock-in** | Open-source MIT license — switch providers or fork freely |
 | **Works Everywhere** | React, Next.js, Vue, SvelteKit, Express, NestJS, Fastify, Remix, plain Node.js |
-| **Free UPI Payments** | PhonePe Business & Paytm Business free merchant APIs |
+| **Free UPI Payments** | PhonePe PG v2 (OAuth2), PhonePe v1 (legacy), & Paytm Business |
 | **UPI QR Code** | NPCI-compliant QR accepted by ALL UPI apps — GPay, PhonePe, Paytm, BHIM |
 | **UPI Deep Links** | App intent links: `phonepe://`, `tez://`, `paytmmp://`, `upi://` |
 | **Webhook Verification** | HMAC-SHA256 + constant-time comparison — same standard as Stripe |
 | **Amount Verification** | Prevents amount-substitution attacks with `expectedAmount` option |
 | **Replay Protection** | Timestamp-based stale webhook rejection — opt-in via `enableReplayProtection: true` |
 | **Idempotency Keys** | Built-in support for PSP idempotency tokens — prevents duplicate sessions |
-| **Auto Retry** | Exponential backoff on transient network failures — built into `checkStatus` |
-| **Refunds** | Full and partial refund support for both PhonePe and Paytm |
-| **IP Allowlisting** | `createPhonePeWebhookGuard()` / `createPaytmWebhookGuard()` — blocks forged webhooks |
+| **Auto Retry** | Exponential backoff with jitter & HTTP `429 Retry-After` handling |
+| **Refunds** | Full/partial refunds + `checkRefundStatus()` for PhonePe v2, v1, & Paytm |
+| **IP Allowlisting** | `createPhonePeWebhookGuard()` / `createPaytmWebhookGuard()` (with `replaceDefaults`) |
 | **TypeScript + JavaScript** | Full types, JSDoc, autocomplete in VS Code / WebStorm |
 | **ESM + CommonJS** | Works with `import` and `require` — any bundler or build tool |
 | **Minimal Footprint** | Only `qrcode` dependency — zero supply chain risk |
@@ -481,7 +481,14 @@ Never hardcode credentials. Create a `.env` file in your project root:
 # .env — NEVER commit this file to Git
 # Add .env to your .gitignore
 
-# PhonePe Business (get from business.phonepe.com → Developer Settings)
+# PhonePe PG v2 OAuth2 (recommended for all new PhonePe merchants)
+PHONEPE_CLIENT_ID=YOUR_CLIENT_ID_HERE
+PHONEPE_CLIENT_SECRET=YOUR_CLIENT_SECRET_HERE
+PHONEPE_CLIENT_VERSION=1
+PHONEPE_WEBHOOK_USERNAME=YOUR_WEBHOOK_USERNAME_HERE
+PHONEPE_WEBHOOK_PASSWORD=YOUR_WEBHOOK_PASSWORD_HERE
+
+# PhonePe Business v1 legacy (get from business.phonepe.com → Developer Settings)
 PHONEPE_MERCHANT_ID=YOUR_MERCHANT_ID_HERE
 PHONEPE_SALT_KEY=YOUR_SALT_KEY_HERE
 PHONEPE_SALT_INDEX=1
@@ -672,13 +679,19 @@ const refund = await client.createRefund({
 
 ```typescript
 const client = new UPIPay({
-  provider:    'phonepe',      // 'phonepe' | 'paytm'
+  provider:    'phonepe-v2',   // 'phonepe-v2' (recommended) | 'phonepe' (legacy) | 'paytm'
   environment: 'sandbox',      // 'sandbox' | 'production'
   credentials: {
-    // PhonePe:
-    merchantId: '...',
-    saltKey:    '...',
-    saltIndex:  '1',
+    // PhonePe PG v2 (recommended):
+    clientId:        '...',
+    clientSecret:    '...',
+    clientVersion:   '1',
+    webhookUsername: '...',    // optional — required for verifyWebhook()
+    webhookPassword: '...',    // optional — required for verifyWebhook()
+    // PhonePe v1 (legacy):
+    // merchantId: '...',
+    // saltKey:    '...',
+    // saltIndex:  '1',
     // Paytm:
     // merchantId:  '...',
     // merchantKey: '...',
@@ -1369,18 +1382,19 @@ upipay/
 │       │   ├── interfaces/
 │       │   │   └── psp-adapter.ts
 │       │   ├── adapters/
-│       │   │   ├── phonepe.ts # PhonePe Business adapter (legacy v1)
-│       │   │   └── paytm.ts   # Paytm Business adapter
+│       │   │   ├── phonepe-v2.ts # PhonePe PG v2 OAuth2 adapter (recommended)
+│       │   │   ├── phonepe.ts    # PhonePe Business adapter (legacy v1)
+│       │   │   └── paytm.ts      # Paytm Business adapter
 │       │   ├── upi/
 │       │   │   └── qr.ts     # Re-export of @upipay/qr (preserves upipay/qr subpath)
 │       │   └── utils/        # crypto, currency, ip-guard, logger, retry, sanitize, validation
-│       └── tests/            # Client, mocked HTTP adapter, and security tests
+│       └── tests/            # Client, mocked HTTP adapter (v1, v2, Paytm), and security tests (157 total)
 ├── examples/
 │   └── node-server/          # Type-checked zero-dependency Node HTTP server example
-├── tsconfig.base.json        # Shared strict TypeScript compiler options
-├── vitest.config.ts          # Monorepo-wide test runner
+├── tsconfig.base.json        # Shared strict TypeScript compiler options (noUnusedLocals/Parameters)
+├── vitest.config.ts          # Monorepo-wide test runner with coverage thresholds
 ├── .editorconfig / .nvmrc    # Editor and Node version standards
-├── .github/                  # CI matrix, Dependabot, CODEOWNERS, PR & issue templates
+├── .github/                  # CI matrix, CodeQL SAST, Dependabot, CODEOWNERS, PR & issue templates
 ├── SECURITY.md               # Security policy and vulnerability reporting
 └── CONTRIBUTING.md           # Contribution guide
 ```

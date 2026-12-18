@@ -11,6 +11,7 @@ npm install
 npm run build         # Build @upipay/qr, upipay, and example
 npm run typecheck     # TypeScript strict check across all workspaces
 npm test              # Run all tests (Vitest)
+npm run test:coverage # Run tests with enforced v8 coverage thresholds
 npm run pack:dry-run  # Verify publishable npm tarballs
 ```
 
@@ -26,7 +27,7 @@ packages/
         ├── client.ts
         ├── index.ts
         ├── interfaces/psp-adapter.ts
-        ├── adapters/   # phonepe.ts, paytm.ts
+        ├── adapters/   # phonepe-v2.ts, phonepe.ts (legacy), paytm.ts
         ├── upi/qr.ts   # re-exports @upipay/qr
         └── utils/      # crypto, currency, ip-guard, logger, retry, sanitize, validation
 examples/
@@ -64,7 +65,7 @@ We only support PSPs that offer **zero-commission** merchant accounts. Do not ad
 
 1. Fork and create a branch: `git checkout -b feat/your-feature`
 2. Make changes and add tests
-3. Run `npm run build && npm run typecheck && npm test && npm run pack:dry-run`
+3. Run `npm run build && npm run typecheck && npm run test:coverage && npm run pack:dry-run`
 4. Submit a PR to `main` (all required Node 18/20/22 CI checks must pass)
 
 ## License

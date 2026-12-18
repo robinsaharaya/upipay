@@ -17,7 +17,7 @@ We will respond within **48 hours** and aim to release a fix within **7 days**.
 ## Security Measures Built Into UPIPay
 
 ### Webhook Verification
-- **PhonePe v2 webhooks:** Constant-time comparison of `Authorization` header against `SHA256(username:password)`
+- **PhonePe v2 webhooks:** Constant-time comparison of `Authorization` header against `SHA256(username:password)` (note: this digest is mandated by PhonePe's PG v2 webhook specification and is **not** a stored user password hash, so CodeQL `js/insufficient-password-hash` alerts on that line are documented false positives)
 - **Static analysis (SAST):** GitHub CodeQL workflow (`javascript-typescript`) runs on every push, PR, and weekly schedule
 - **Coverage gates:** CI enforces Vitest v8 coverage thresholds across lines, functions, branches, and statements
 - **Constant-time comparison** (`crypto.timingSafeEqual`) — prevents timing attacks
