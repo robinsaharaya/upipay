@@ -72,12 +72,13 @@ const PAYTM_ALLOWED_CIDRS: readonly string[] = [
  * Returns NaN for invalid input so callers can reject gracefully.
  */
 function ipv4ToInt(ip: string): number {
-  const parts = ip.split('.');
+  const parts = ip.trim().split('.');
   if (parts.length !== 4) return NaN;
   let result = 0;
   for (const part of parts) {
-    const octet = parseInt(part, 10);
-    if (Number.isNaN(octet) || octet < 0 || octet > 255) return NaN;
+    if (!/^\d{1,3}$/.test(part)) return NaN;
+    const octet = Number(part);
+    if (octet < 0 || octet > 255) return NaN;
     result = (result << 8) | octet;
   }
   return result >>> 0; // Ensure unsigned 32-bit
@@ -91,7 +92,8 @@ function ipv4ToInt(ip: string): number {
  */
 function isIpInCidr(ip: string, cidr: string): boolean {
   // Unwrap IPv6-mapped IPv4 addresses produced by dual-stack listeners
-  const cleanIp = ip.startsWith('::ffff:') ? ip.slice(7) : ip;
+  const trimmedIp = ip.trim();
+  const cleanIp = trimmedIp.startsWith('::ffff:') ? trimmedIp.slice(7) : trimmedIp;
 
   const [networkStr, prefixStr] = cidr.split('/');
   if (networkStr === undefined || prefixStr === undefined) return false;
@@ -142,7 +144,7 @@ function resolveIp(req: WebhookRequest, trustProxy: boolean): string | undefined
     if (xff) {
       // Rightmost entry is appended by the trusted proxy closest to the server.
       // The leftmost entry is client-supplied and trivially spoofable.
-      const parts = Array.isArray(xff) ? xff : xff.split(',');
+      const parts = Array.isArray(xff) ? xff.flatMap(entry => entry.split(',')) : xff.split(',');
       const last = parts[parts.length - 1];
       return last?.trim();
     }

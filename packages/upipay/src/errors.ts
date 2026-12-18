@@ -1,37 +1,12 @@
 // ============================================================================
 // UPIPay — Custom Errors
 // ============================================================================
+// Re-exports base errors from @upipay/qr so `instanceof InvalidConfigError`
+// and `instanceof UPIPayError` remain consistent across all workspace packages.
 
-/**
- * Base error class for all UPIPay errors.
- */
-export class UPIPayError extends Error {
-  public readonly code: string;
-  public readonly provider?: string;
-  public readonly isRetriable: boolean;
+import { UPIPayError, InvalidConfigError } from '@upipay/qr';
 
-  constructor(
-    message: string,
-    options: { code?: string; provider?: string; isRetriable?: boolean; cause?: unknown } = {},
-  ) {
-    super(message);
-    this.name = 'UPIPayError';
-    this.code = options.code ?? 'UPIPAY_ERROR';
-    this.provider = options.provider;
-    this.isRetriable = options.isRetriable ?? false;
-    if (options.cause) {
-      (this as Record<string, unknown>)['cause'] = options.cause;
-    }
-  }
-}
-
-/** Invalid configuration (missing credentials, bad provider name, etc.) */
-export class InvalidConfigError extends UPIPayError {
-  constructor(message: string, provider?: string) {
-    super(message, { code: 'INVALID_CONFIG', provider, isRetriable: false });
-    this.name = 'InvalidConfigError';
-  }
-}
+export { UPIPayError, InvalidConfigError };
 
 /** Payment creation or verification failed */
 export class PaymentError extends UPIPayError {
@@ -63,4 +38,25 @@ export class RefundError extends UPIPayError {
     super(message, { code: 'REFUND_ERROR', ...options });
     this.name = 'RefundError';
   }
+}
+
+/**
+ * Wrap unknown fetch/runtime errors into a typed `NetworkError` (retriable)
+ * or `PaymentError`. Single source of truth used by all PSP adapters.
+ */
+export function wrapProviderError(error: unknown, message: string, provider: string): Error {
+  if (error instanceof Error) {
+    const isNetworkFailure =
+      error.name === 'TimeoutError'
+      || error.name === 'AbortError'
+      || error.message.includes('ECONNREFUSED')
+      || error.message.includes('ECONNRESET')
+      || error.message.includes('ETIMEDOUT')
+      || error.message.includes('ENOTFOUND')
+      || error.message.includes('fetch');
+    if (isNetworkFailure) {
+      return new NetworkError(`${message}: ${error.message}`, { provider, cause: error });
+    }
+  }
+  return new PaymentError(`${message}: ${(error as Error)?.message ?? 'unknown'}`, { provider, cause: error });
 }

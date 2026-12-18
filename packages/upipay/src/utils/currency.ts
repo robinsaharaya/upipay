@@ -10,16 +10,20 @@
  * @returns The rounded amount in paise (e.g. 599)
  */
 export function rupeesToPaise(rupees: number): number {
-  if (typeof rupees !== 'number' || Number.isNaN(rupees)) {
-    throw new TypeError('Amount in rupees must be a valid number');
+  if (typeof rupees !== 'number' || Number.isNaN(rupees) || !Number.isFinite(rupees)) {
+    throw new TypeError('Amount in rupees must be a valid finite number');
   }
   if (rupees <= 0) {
     throw new RangeError('Amount in rupees must be greater than zero');
   }
   // Reject sub-paisa precision to prevent silent rounding discrepancies
   // between the cart total and the amount actually charged.
-  if (!/^\d+(\.\d{1,2})?$/.test(String(rupees))) {
+  const str = String(rupees);
+  if (!/^\d+(\.\d{1,2})?$/.test(str)) {
     throw new RangeError('Amount in rupees must not exceed 2 decimal places');
   }
-  return Math.round(rupees * 100);
+  // Parse whole and fractional parts as integers to avoid IEEE 754 rounding bugs
+  // (e.g. Math.round(1.005 * 100) === 100 instead of 101).
+  const [whole, frac = ''] = str.split('.');
+  return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
 }

@@ -5,10 +5,13 @@
 import { describe, it, expect } from 'vitest';
 import { hmacSha256, sha256, constantTimeEqual, isTimestampFresh, stableStringify, generatePaytmChecksum, verifyPaytmChecksum, getPaytmParamsString } from '../src/utils/crypto';
 import { maskSecrets, Logger } from '../src/utils/logger';
-import { validateConfig, validatePaymentRequest, validateQRRequest, validateOrderId, validateSaltIndex } from '../src/utils/validation';
+import { validateConfig, validatePaymentRequest, validateRefundRequest, validateQRRequest, validateOrderId, validateSaltIndex, normalizePhoneNumber } from '../src/utils/validation';
+import { isIpInCidr, resolveIp } from '../src/utils/ip-guard';
+import { sanitizePspError } from '../src/utils/sanitize';
+import { withRetry } from '../src/utils/retry';
 import { PhonePeAdapter } from '../src/adapters/phonepe';
 import { PaytmAdapter } from '../src/adapters/paytm';
-import { InvalidConfigError } from '../src/errors';
+import { InvalidConfigError, NetworkError } from '../src/errors';
 import { UPIPay } from '../src/client';
 import { rupeesToPaise } from '../src/utils/currency';
 
@@ -721,5 +724,100 @@ describe('Paytm Webhook Amount Validation', () => {
     });
     expect(event.verified).toBe(false);
     expect(event.orderId).toBe('ord_amt_bad');
+  });
+});
+
+// ─── Bug-Regression Coverage ─────────────────────────────────────────
+
+describe('Bug-regression utility & validation tests', () => {
+  it('rupeesToPaise handles IEEE 754 edge cases, sub-paisa rejection, and Infinity', () => {
+    expect(rupeesToPaise(0.29)).toBe(29);
+    expect(rupeesToPaise(1.15)).toBe(115);
+    expect(rupeesToPaise(19.99)).toBe(1999);
+    expect(rupeesToPaise(2.3)).toBe(230);
+    expect(rupeesToPaise(1.14)).toBe(114);
+    expect(() => rupeesToPaise(1.005)).toThrow(RangeError);
+    expect(() => rupeesToPaise(Infinity)).toThrow(TypeError);
+    expect(() => rupeesToPaise(-Infinity)).toThrow(TypeError);
+    expect(() => rupeesToPaise(1.234)).toThrow(RangeError);
+  });
+
+  it('stableStringify omits undefined object keys and maps undefined array items to null', () => {
+    expect(stableStringify({ b: 2, a: undefined, c: [1, undefined, 3] })).toBe('{"b":2,"c":[1,null,3]}');
+  });
+
+  it('accepts valid Indian mobile numbers starting with 91, 0, or 091', () => {
+    expect(normalizePhoneNumber('9123456789')).toBe('9123456789');
+    expect(normalizePhoneNumber('+91 91234-56789')).toBe('9123456789');
+    expect(normalizePhoneNumber('0919876543210')).toBe('9876543210');
+    expect(normalizePhoneNumber('09876543210')).toBe('9876543210');
+
+    expect(() => validatePaymentRequest({
+      amount: 50000, orderId: 'ord_ph', customerPhone: '9123456789',
+      callbackUrl: 'https://example.com/cb', redirectUrl: 'https://example.com/done',
+    }, 'production')).not.toThrow();
+  });
+
+  it('validateUrl rejects malformed URLs and non-HTTP schemes, accepts uppercase HTTPS', () => {
+    expect(() => validatePaymentRequest({
+      amount: 50000, orderId: 'o1', customerPhone: '9876543210',
+      callbackUrl: 'not-a-url', redirectUrl: 'http://localhost/done',
+    }, 'sandbox')).toThrow(InvalidConfigError);
+    expect(() => validatePaymentRequest({
+      amount: 50000, orderId: 'o1', customerPhone: '9876543210',
+      callbackUrl: 'ftp://example.com/cb', redirectUrl: 'http://localhost/done',
+    }, 'sandbox')).toThrow(InvalidConfigError);
+    expect(() => validatePaymentRequest({
+      amount: 50000, orderId: 'o1', customerPhone: '9876543210',
+      callbackUrl: 'HTTPS://example.com/cb', redirectUrl: 'https://example.com/done',
+    }, 'production')).not.toThrow();
+  });
+
+  it('validateConfig rejects NaN timeout, array credentials, and leading-space placeholders', () => {
+    expect(() => validateConfig({
+      provider: 'phonepe', environment: 'sandbox',
+      credentials: { merchantId: 'M1', saltKey: 'ab1c2d3e-real-salt', saltIndex: '1' },
+      options: { timeout: NaN },
+    })).toThrow(InvalidConfigError);
+
+    expect(() => validateConfig({
+      provider: 'phonepe', environment: 'sandbox',
+      credentials: [] as any,
+    })).toThrow(InvalidConfigError);
+
+    expect(() => validateConfig({
+      provider: 'phonepe', environment: 'sandbox',
+      credentials: { merchantId: 'M1', saltKey: '  your_salt_key', saltIndex: '1' },
+    })).toThrow(/placeholder/i);
+  });
+
+  it('validateRefundRequest rejects injection IDs, non-positive/float amount, and HTTP callback in prod', () => {
+    expect(() => validateRefundRequest({ originalOrderId: '../bad', refundId: 'r1', amount: 100 }, 'sandbox')).toThrow(InvalidConfigError);
+    expect(() => validateRefundRequest({ originalOrderId: 'o1', refundId: 'r1', amount: 0 }, 'sandbox')).toThrow(InvalidConfigError);
+    expect(() => validateRefundRequest({ originalOrderId: 'o1', refundId: 'r1', amount: 10.5 }, 'sandbox')).toThrow(InvalidConfigError);
+    expect(() => validateRefundRequest({
+      originalOrderId: 'o1', refundId: 'r1', amount: 100, callbackUrl: 'http://example.com/cb',
+    }, 'production')).toThrow(/HTTPS/);
+  });
+
+  it('ip-guard rejects malformed IPv4 octets and flattens array X-Forwarded-For headers', () => {
+    expect(isIpInCidr('163.53.76.10abc', '163.53.76.0/24')).toBe(false);
+    expect(isIpInCidr('163.53.76.10', '163.53.76.0/24')).toBe(true);
+    expect(isIpInCidr(' ::ffff:163.53.76.10 ', '163.53.76.0/24')).toBe(true);
+    expect(resolveIp({ headers: { 'x-forwarded-for': ['1.2.3.4, 163.53.76.10'] } }, true)).toBe('163.53.76.10');
+  });
+
+  it('sanitizePspError extracts safe fields and hides raw non-JSON text', () => {
+    expect(sanitizePspError('{"code":"BAD","message":"Nope","internalTrace":"secret"}')).toBe('Nope — BAD');
+    expect(sanitizePspError('<html>secret stack trace</html>')).toBe('Upstream provider returned an unrecognised error response.');
+  });
+
+  it('withRetry clamps invalid maxAttempts and baseDelayMs', async () => {
+    let calls = 0;
+    await expect(withRetry(async () => {
+      calls += 1;
+      throw new NetworkError('boom');
+    }, { maxAttempts: 0, baseDelayMs: -50 })).rejects.toThrow(NetworkError);
+    expect(calls).toBe(1);
   });
 });

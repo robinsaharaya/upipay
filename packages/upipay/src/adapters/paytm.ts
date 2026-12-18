@@ -29,9 +29,9 @@ import type {
   RefundResponse,
   RefundStatus,
 } from '../types.js';
-import { PaymentError, NetworkError, RefundError } from '../errors.js';
+import { PaymentError, RefundError, wrapProviderError } from '../errors.js';
 import { isTimestampFresh, getPaytmParamsString, generatePaytmChecksum, verifyPaytmChecksum, stableStringify } from '../utils/crypto.js';
-import { normalizePhoneNumber } from '../utils/validation.js';
+import { normalizePhoneNumber, validatePaytmMerchantKey } from '../utils/validation.js';
 import { Logger } from '../utils/logger.js';
 import { sanitizePspError } from '../utils/sanitize.js';
 import { withRetry } from '../utils/retry.js';
@@ -62,7 +62,6 @@ const BASE_URLS = {
  *   customerPhone: '9876543210',
  *   callbackUrl: 'https://yoursite.com/webhook',
  *   redirectUrl: 'https://yoursite.com/done',
- *   idempotencyKey: randomUUID(), // Prevents duplicate sessions on network retries
  * });
  * ```
  */
@@ -76,6 +75,7 @@ export class PaytmAdapter implements IPSPAdapter {
   private readonly timeout: number;
 
   constructor(credentials: PaytmCredentials, environment: Environment, options?: UPIPayOptions) {
+    validatePaytmMerchantKey(credentials.merchantKey);
     this.credentials = credentials;
     this.environment = environment;
     this.baseUrl = BASE_URLS[environment];
@@ -110,26 +110,23 @@ export class PaytmAdapter implements IPSPAdapter {
         callbackUrl: request.callbackUrl,
       };
 
-      // Paytm V3 JSON APIs (/initiateTransaction, /v3/order/status) expect the
-      // signature to be computed over the serialized JSON body, not the
-      // pipe-delimited param string used for V1 form-encoded callbacks.
+      // Paytm V3 JSON APIs (/initiateTransaction, /v3/order/status, /refund/apply)
+      // expect the signature to be computed over the exact JSON string sent for `body`.
+      // Embed `bodyString` verbatim in the serialized envelope so key order and bytes
+      // sent over the wire match the signed string identically.
       const bodyString = stableStringify(body);
       const signature = generatePaytmChecksum(bodyString, this.credentials.merchantKey);
-
-      // Build the `head` object. `txnSToken` is Paytm's idempotency mechanism —
-      // passing a stable token ensures the same call is not processed twice
-      // when the client retries after a network failure.
       const head: Record<string, string> = { signature };
-      if (request.idempotencyKey) {
-        head['txnSToken'] = request.idempotencyKey;
-      }
+      const rawRequestBody = `{"body":${bodyString},"head":${JSON.stringify(head)}}`;
 
-      const url = `${this.baseUrl}/theia/api/v1/initiateTransaction?mid=${this.credentials.merchantId}&orderId=${request.orderId}`;
+      const encodedMid = encodeURIComponent(this.credentials.merchantId);
+      const encodedOrderId = encodeURIComponent(request.orderId);
+      const url = `${this.baseUrl}/theia/api/v1/initiateTransaction?mid=${encodedMid}&orderId=${encodedOrderId}`;
 
       const response = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ body, head }),
+        body: rawRequestBody,
         signal: AbortSignal.timeout(this.timeout),
       });
 
@@ -146,7 +143,7 @@ export class PaytmAdapter implements IPSPAdapter {
 
       // Build the payment page URL
       const paymentUrl = txnToken
-        ? `${this.baseUrl}/theia/api/v1/showPaymentPage?mid=${this.credentials.merchantId}&orderId=${request.orderId}&txnToken=${txnToken}`
+        ? `${this.baseUrl}/theia/api/v1/showPaymentPage?mid=${encodedMid}&orderId=${encodedOrderId}&txnToken=${encodeURIComponent(txnToken)}`
         : '';
 
       this.logger.info('Payment created successfully', { orderId: request.orderId });
@@ -160,7 +157,7 @@ export class PaytmAdapter implements IPSPAdapter {
       };
     } catch (error) {
       if (error instanceof PaymentError) throw error;
-      throw this.wrapError(error, 'Failed to create payment');
+      throw wrapProviderError(error, 'Failed to create payment', 'paytm');
     }
   }
 
@@ -180,14 +177,15 @@ export class PaytmAdapter implements IPSPAdapter {
         orderId,
       };
 
-      // V3 status endpoint expects JSON-body-based signature (see createPayment)
+      // V3 status endpoint expects JSON-body-based signature over exact wire bytes
       const bodyString = stableStringify(body);
       const signature = generatePaytmChecksum(bodyString, this.credentials.merchantKey);
+      const rawRequestBody = `{"body":${bodyString},"head":${JSON.stringify({ signature })}}`;
 
       const response = await fetch(`${this.baseUrl}/v3/order/status`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ body, head: { signature } }),
+        body: rawRequestBody,
         signal: AbortSignal.timeout(this.timeout),
       });
 
@@ -207,7 +205,8 @@ export class PaytmAdapter implements IPSPAdapter {
       const isSuccess = result?.body?.resultInfo?.resultStatus === 'TXN_SUCCESS' || result?.body?.resultInfo?.resultStatus === 'S';
 
       // Paytm returns amount in rupees as string
-      const amountInPaise = Math.round(parseFloat(result?.body?.txnAmount ?? '0') * 100);
+      const parsedAmount = parseFloat(result?.body?.txnAmount ?? '0');
+      const amountInPaise = Number.isFinite(parsedAmount) ? Math.round(parsedAmount * 100) : 0;
 
       // Amount integrity verification. When expectedAmount is provided and the
       // payment is confirmed, the PSP-reported amount must match exactly.
@@ -238,12 +237,12 @@ export class PaytmAdapter implements IPSPAdapter {
       };
     } catch (error) {
       if (error instanceof PaymentError) throw error;
-      throw this.wrapError(error, 'Failed to check payment status');
+      throw wrapProviderError(error, 'Failed to check payment status', 'paytm');
     }
   }
 
   verifyWebhook(payload: string | Buffer, signature: string, options?: WebhookVerifyOptions): WebhookEvent {
-    if (!signature || typeof signature !== 'string') {
+    if (typeof signature !== 'string') {
       this.logger.warn('Paytm webhook verification FAILED — missing or invalid signature');
       return { verified: false, status: 'FAILED', orderId: '', rawPayload: payload };
     }
@@ -266,8 +265,12 @@ export class PaytmAdapter implements IPSPAdapter {
         data = Object.fromEntries(new URLSearchParams(payloadStr).entries());
       }
 
-      // The checksum might be in the payload itself
-      const receivedChecksum = data['CHECKSUMHASH'] ?? signature;
+      // The checksum may be in the payload itself (CHECKSUMHASH) or passed via header/argument
+      const receivedChecksum = data['CHECKSUMHASH'] || signature;
+      if (!receivedChecksum || typeof receivedChecksum !== 'string' || receivedChecksum.length > 512) {
+        this.logger.warn('Paytm webhook verification FAILED — missing or invalid checksum');
+        return { verified: false, status: 'FAILED', orderId: '', rawPayload: payload };
+      }
       // Remove checksum from data before verification
       const dataForVerification = { ...data };
       delete dataForVerification['CHECKSUMHASH'];
@@ -306,12 +309,13 @@ export class PaytmAdapter implements IPSPAdapter {
       const rawStatus = data['STATUS']
         || (data['RESPCODE'] === '01' ? 'TXN_SUCCESS' : undefined);
 
+      const parsedWebhookAmount = data['TXNAMOUNT'] ? parseFloat(data['TXNAMOUNT']) : NaN;
       const webhookEvent: WebhookEvent = {
         verified: true,
         status: this.mapStatus(rawStatus),
         orderId: data['ORDERID'] || data['orderId'] || '',
         transactionId: data['TXNID'] || data['txnId'],
-        amount: data['TXNAMOUNT'] ? Math.round(parseFloat(data['TXNAMOUNT']) * 100) : undefined,
+        amount: Number.isFinite(parsedWebhookAmount) ? Math.round(parsedWebhookAmount * 100) : undefined,
         rawPayload: data,
       };
 
@@ -345,10 +349,10 @@ export class PaytmAdapter implements IPSPAdapter {
   /**
    * Initiate a full or partial refund for a previously completed Paytm payment.
    *
-   * Paytm processes refunds via the `/v3/order/refund` endpoint. Partial refunds
+   * Paytm processes refunds via the `/refund/apply` endpoint. Partial refunds
    * are supported — pass an `amount` smaller than the original transaction value.
    * The returned status may be `PENDING` on first response; listen for a refund
-   * webhook or poll the status endpoint to determine final settlement.
+   * webhook or poll the refund status endpoint to determine final settlement.
    *
    * @param request - Refund details including original order ID, refund ID, and amount in paise.
    */
@@ -383,11 +387,12 @@ export class PaytmAdapter implements IPSPAdapter {
 
       const bodyString = stableStringify(body);
       const signature = generatePaytmChecksum(bodyString, this.credentials.merchantKey);
+      const rawRequestBody = `{"body":${bodyString},"head":${JSON.stringify({ signature })}}`;
 
-      const response = await fetch(`${this.baseUrl}/v3/order/refund`, {
+      const response = await fetch(`${this.baseUrl}/refund/apply`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ body, head: { signature } }),
+        body: rawRequestBody,
         signal: AbortSignal.timeout(this.timeout),
       });
 
@@ -415,7 +420,7 @@ export class PaytmAdapter implements IPSPAdapter {
       };
     } catch (error) {
       if (error instanceof RefundError) throw error;
-      const wrapped = this.wrapError(error, 'Failed to initiate refund');
+      const wrapped = wrapProviderError(error, 'Failed to initiate refund', 'paytm');
       throw new RefundError(wrapped.message, { provider: 'paytm', cause: error });
     }
   }
@@ -447,13 +452,6 @@ export class PaytmAdapter implements IPSPAdapter {
     if (mode?.toUpperCase() === 'UPI') return 'upi';
     if (['PPI', 'PAYTM'].includes(mode?.toUpperCase() ?? '')) return 'wallet';
     return 'unknown';
-  }
-
-  private wrapError(error: unknown, message: string): Error {
-    if (error instanceof Error && (error.message.includes('ECONNREFUSED') || error.message.includes('ETIMEDOUT') || error.message.includes('fetch'))) {
-      return new NetworkError(`${message}: ${error.message}`, { provider: 'paytm', cause: error });
-    }
-    return new PaymentError(`${message}: ${(error as Error)?.message ?? 'unknown'}`, { provider: 'paytm', cause: error });
   }
 }
 

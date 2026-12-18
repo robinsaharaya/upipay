@@ -4,8 +4,11 @@
 // All user input is validated before any API call or QR generation.
 // Prevents injection, amount manipulation, replay, and URL-based attacks.
 
-import type { UPIPayConfig, CreatePaymentRequest, UPIQRRequest, Provider, Environment } from '../types.js';
+import type { UPIPayConfig, CreatePaymentRequest, CreateRefundRequest, Provider, Environment } from '../types.js';
+import { validateOrderId, validateQRRequest, MAX_AMOUNT_RUPEES } from '@upipay/qr';
 import { InvalidConfigError } from '../errors.js';
+
+export { validateOrderId, validateQRRequest };
 
 const VALID_PROVIDERS: ReadonlySet<Provider> = new Set(['phonepe', 'paytm']);
 
@@ -20,12 +23,9 @@ const PLACEHOLDER_PATTERNS = /^(your_|test_|xxx|placeholder|change_me|TODO|FIXME
 // Dangerous URL schemes
 const DANGEROUS_SCHEMES = /^(javascript|data|vbscript|file):/i;
 
-// Amount limits (in paise) — ₹1 to ₹1,00,00,000 (1 Crore)
-const MIN_AMOUNT_PAISE = 100;        // ₹1
-const MAX_AMOUNT_PAISE = 100_000_000; // ₹10,00,000 (10 Lakh — safe UPI limit)
-
-// Order ID: alphanumeric + hyphens/underscores only (prevents injection)
-const ORDER_ID_PATTERN = /^[a-zA-Z0-9_\-\.]{1,128}$/;
+// Amount limits (in paise) — derived from @upipay/qr MAX_AMOUNT_RUPEES (SSOT)
+const MIN_AMOUNT_PAISE = 100;                        // ₹1
+const MAX_AMOUNT_PAISE = MAX_AMOUNT_RUPEES * 100;    // ₹10,00,000 (10 Lakh)
 
 // Salt Index: must be a simple numeric string
 const SALT_INDEX_PATTERN = /^\d{1,4}$/;
@@ -45,7 +45,7 @@ export function validateConfig(config: UPIPayConfig): void {
     throw new InvalidConfigError(`Invalid environment "${config.environment}". Must be: sandbox, production`);
   }
 
-  if (!config.credentials || typeof config.credentials !== 'object') {
+  if (!config.credentials || typeof config.credentials !== 'object' || Array.isArray(config.credentials)) {
     throw new InvalidConfigError('credentials is required', config.provider);
   }
 
@@ -54,10 +54,10 @@ export function validateConfig(config: UPIPayConfig): void {
     if (!val || typeof val !== 'string' || val.trim() === '') {
       throw new InvalidConfigError(`Missing credential: "${key}" is required for ${config.provider}`, config.provider);
     }
-    // Detect placeholder/dummy credentials
-    if (PLACEHOLDER_PATTERNS.test(val)) {
+    // Detect placeholder/dummy credentials (trim so leading spaces cannot bypass anchor)
+    if (PLACEHOLDER_PATTERNS.test(val.trim())) {
       throw new InvalidConfigError(
-        `Credential "${key}" appears to be a placeholder ("${val.slice(0, 10)}..."). Use real credentials from your PSP dashboard.`,
+        `Credential "${key}" appears to be a placeholder ("${val.trim().slice(0, 10)}..."). Use real credentials from your PSP dashboard.`,
         config.provider,
       );
     }
@@ -65,30 +65,17 @@ export function validateConfig(config: UPIPayConfig): void {
 
   // Provider-specific format constraints
   if (config.provider === 'paytm') {
-    const key = config.credentials['merchantKey'];
-    // Paytm's checksum algorithm uses the first 16 chars of the key for AES-128-CBC.
-    // Reject keys shorter than 16 chars — they will produce cryptic crypto errors at runtime.
-    if (typeof key === 'string' && key.length < 16) {
-      throw new InvalidConfigError(
-        `Paytm merchantKey must be at least 16 characters. Received ${key.length} characters.`,
-        'paytm',
-      );
-    }
+    validatePaytmMerchantKey(config.credentials['merchantKey']!);
   }
 
   if (config.provider === 'phonepe') {
-    const saltIndex = config.credentials['saltIndex'];
-    if (typeof saltIndex === 'string' && !SALT_INDEX_PATTERN.test(saltIndex)) {
-      throw new InvalidConfigError(
-        `PhonePe saltIndex must be a numeric string (e.g. "1"). Received: "${saltIndex}".`,
-        'phonepe',
-      );
-    }
+    validateSaltIndex(config.credentials['saltIndex']!);
   }
 
-  // Validate timeout if provided
+  // Validate timeout if provided (check Number.isFinite so NaN cannot bypass range bounds)
   if (config.options?.timeout !== undefined) {
-    if (typeof config.options.timeout !== 'number' || config.options.timeout < 1000 || config.options.timeout > 120000) {
+    const timeout = config.options.timeout;
+    if (typeof timeout !== 'number' || !Number.isFinite(timeout) || timeout < 1000 || timeout > 120000) {
       throw new InvalidConfigError('timeout must be between 1000ms and 120000ms');
     }
   }
@@ -112,16 +99,17 @@ export function validatePaymentRequest(req: CreatePaymentRequest, env: Environme
   // Order ID validation (prevents injection attacks)
   validateOrderId(req.orderId);
 
-  // Phone validation
-  if (!req.customerPhone || !/^[6-9]\d{9}$/.test(req.customerPhone.replace(/[\s\-+]/g, '').replace(/^91/, ''))) {
+  // Phone validation — normalize first so valid 10-digit numbers starting with "91"
+  // (e.g. 9123456789) are not corrupted by stripping the prefix unconditionally.
+  if (typeof req.customerPhone !== 'string' || !/^[6-9]\d{9}$/.test(normalizePhoneNumber(req.customerPhone))) {
     throw new InvalidConfigError('customerPhone must be a valid 10-digit Indian mobile number');
   }
 
   // URL validation
-  if (!req.callbackUrl) {
+  if (!req.callbackUrl || typeof req.callbackUrl !== 'string') {
     throw new InvalidConfigError('callbackUrl is required for webhook notifications');
   }
-  if (!req.redirectUrl) {
+  if (!req.redirectUrl || typeof req.redirectUrl !== 'string') {
     throw new InvalidConfigError('redirectUrl is required for post-payment redirect');
   }
   validateUrl(req.callbackUrl, 'callbackUrl', env);
@@ -133,69 +121,67 @@ export function validatePaymentRequest(req: CreatePaymentRequest, env: Environme
   }
 }
 
-// ─── UPI QR Validation ───────────────────────────────────────────────
+// ─── Refund Request Validation ───────────────────────────────────────
 
-/** Validate a UPI QR request. */
-export function validateQRRequest(req: UPIQRRequest): void {
-  if (!req.vpa || typeof req.vpa !== 'string' || !req.vpa.includes('@')) {
-    throw new InvalidConfigError('vpa must be a valid UPI VPA (e.g., "business@ybl")');
+/** Validate a refund request. Throws InvalidConfigError on invalid input. */
+export function validateRefundRequest(req: CreateRefundRequest, env: Environment): void {
+  validateOrderId(req.originalOrderId);
+  validateOrderId(req.refundId);
+
+  if (typeof req.amount !== 'number' || !Number.isInteger(req.amount) || req.amount <= 0) {
+    throw new InvalidConfigError('refund amount must be a positive integer (paise)');
   }
-  // VPA format: alphanumeric + dots before @, provider handle after @
-  if (!/^[a-zA-Z0-9.\-_]+@[a-zA-Z0-9]+$/.test(req.vpa)) {
-    throw new InvalidConfigError('vpa format is invalid. Expected: "name@provider" (e.g., "mybiz@ybl")');
+  if (req.amount > MAX_AMOUNT_PAISE) {
+    throw new InvalidConfigError(`refund amount exceeds maximum of ${MAX_AMOUNT_PAISE} paise (₹${MAX_AMOUNT_PAISE / 100})`);
   }
-  if (!req.name || typeof req.name !== 'string' || req.name.trim() === '') {
-    throw new InvalidConfigError('name (business name) is required');
-  }
-  if (req.name.length > 100) {
-    throw new InvalidConfigError('name must be 100 characters or less');
-  }
-  if (!req.amount || typeof req.amount !== 'number' || req.amount <= 0) {
-    throw new InvalidConfigError('amount must be a positive number in rupees (e.g., 500.00)');
-  }
-  if (req.amount > MAX_AMOUNT_PAISE / 100) {
-    throw new InvalidConfigError(`amount exceeds maximum of ₹${MAX_AMOUNT_PAISE / 100}`);
-  }
-  if (!req.orderId || typeof req.orderId !== 'string' || req.orderId.trim() === '') {
-    throw new InvalidConfigError('orderId is required for transaction tracking');
-  }
-  validateOrderId(req.orderId);
-  // Sanitize note to prevent injection
-  if (req.note && req.note.length > 255) {
-    throw new InvalidConfigError('note must be 255 characters or less');
+
+  if (req.callbackUrl !== undefined && req.callbackUrl !== '') {
+    if (typeof req.callbackUrl !== 'string') {
+      throw new InvalidConfigError('callbackUrl must be a valid URL string');
+    }
+    validateUrl(req.callbackUrl, 'callbackUrl', env);
   }
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────
 
-/** Validate a URL — blocks dangerous schemes and enforces HTTPS in production */
+/** Validate a URL — blocks dangerous/non-HTTP schemes and enforces HTTPS in production */
 function validateUrl(url: string, fieldName: string, env: Environment): void {
   // Trim before testing so whitespace-padded schemes do not bypass the regex anchor.
   const trimmedUrl = url.trim();
   if (DANGEROUS_SCHEMES.test(trimmedUrl)) {
     throw new InvalidConfigError(`${fieldName} contains a dangerous URL scheme. Only http:// and https:// are allowed`);
   }
-  if (env === 'production' && !trimmedUrl.startsWith('https://')) {
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmedUrl);
+  } catch {
+    throw new InvalidConfigError(`${fieldName} must be a valid http:// or https:// URL`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new InvalidConfigError(`${fieldName} contains a dangerous URL scheme. Only http:// and https:// are allowed`);
+  }
+  if (env === 'production' && parsed.protocol !== 'https:') {
     throw new InvalidConfigError(`${fieldName} must use HTTPS in production`);
   }
 }
 
 // ─── Shared Validators ─────────────────────────────────────────────────
 
-/** Validate an orderId against injection patterns. Throws InvalidConfigError on invalid input. */
-export function validateOrderId(orderId: string): void {
-  if (!orderId || typeof orderId !== 'string' || orderId.trim() === '') {
-    throw new InvalidConfigError('orderId is required');
-  }
-  if (!ORDER_ID_PATTERN.test(orderId)) {
-    throw new InvalidConfigError('orderId must be 1-128 characters, alphanumeric with hyphens/underscores/dots only');
+/** Validate that a PhonePe saltIndex is a simple numeric string (e.g. "1"). */
+export function validateSaltIndex(saltIndex: string): void {
+  if (typeof saltIndex !== 'string' || !SALT_INDEX_PATTERN.test(saltIndex)) {
+    throw new InvalidConfigError('saltIndex must be a numeric string (e.g., "1")', 'phonepe');
   }
 }
 
-/** Validate that a PhonePe saltIndex is a simple numeric string (e.g. "1"). */
-export function validateSaltIndex(saltIndex: string): void {
-  if (!SALT_INDEX_PATTERN.test(saltIndex)) {
-    throw new InvalidConfigError('saltIndex must be a numeric string (e.g., "1")');
+/** Validate that a Paytm merchantKey is at least 16 characters (required for AES-128-CBC). */
+export function validatePaytmMerchantKey(merchantKey: string): void {
+  if (typeof merchantKey !== 'string' || merchantKey.length < 16) {
+    throw new InvalidConfigError(
+      `Paytm merchantKey must be at least 16 characters. Received ${typeof merchantKey === 'string' ? merchantKey.length : 0} characters.`,
+      'paytm',
+    );
   }
 }
 

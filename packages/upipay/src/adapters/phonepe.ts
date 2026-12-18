@@ -30,7 +30,7 @@ import type {
   RefundResponse,
   RefundStatus,
 } from '../types.js';
-import { PaymentError, NetworkError, InvalidConfigError, RefundError } from '../errors.js';
+import { PaymentError, RefundError, wrapProviderError } from '../errors.js';
 import { constantTimeEqual, isTimestampFresh } from '../utils/crypto.js';
 import { validateSaltIndex, normalizePhoneNumber } from '../utils/validation.js';
 import { Logger } from '../utils/logger.js';
@@ -43,7 +43,12 @@ const BASE_URLS = {
 } as const;
 
 /**
- * PhonePe Business adapter — FREE, zero-commission UPI payments.
+ * PhonePe Business adapter (v1 `/pg/v1/*` Salt-Key API).
+ *
+ * > **Deprecation notice:** PhonePe has deprecated the v1 `saltKey`/`saltIndex`
+ * > (`X-VERIFY`) API in favor of the v2 OAuth2 API (`/checkout/v2/pay`,
+ * > `/checkout/v2/order/{merchantOrderId}/status`, `/payments/v2/refund`).
+ * > Existing legacy v1 merchants can continue using this adapter while migrating.
  *
  * @example
  * ```typescript
@@ -152,7 +157,7 @@ export class PhonePeAdapter implements IPSPAdapter {
       };
     } catch (error) {
       if (error instanceof PaymentError) throw error;
-      throw this.wrapError(error, 'Failed to create payment');
+      throw wrapProviderError(error, 'Failed to create payment', 'phonepe');
     }
   }
 
@@ -167,7 +172,9 @@ export class PhonePeAdapter implements IPSPAdapter {
 
   private async fetchStatus(orderId: string, options?: CheckStatusOptions): Promise<PaymentStatusResponse> {
     try {
-      const path = `/pg/v1/status/${this.credentials.merchantId}/${orderId}`;
+      const encodedMerchantId = encodeURIComponent(this.credentials.merchantId);
+      const encodedOrderId = encodeURIComponent(orderId);
+      const path = `/pg/v1/status/${encodedMerchantId}/${encodedOrderId}`;
       const checksum = this.generateChecksum('', path);
 
       const response = await fetch(`${this.baseUrl}${path}`, {
@@ -216,7 +223,7 @@ export class PhonePeAdapter implements IPSPAdapter {
       }
 
       return {
-        success: true,
+        success: result.success,
         status,
         amount,
         orderId: result?.data?.merchantTransactionId ?? orderId,
@@ -226,7 +233,7 @@ export class PhonePeAdapter implements IPSPAdapter {
       };
     } catch (error) {
       if (error instanceof PaymentError) throw error;
-      throw this.wrapError(error, 'Failed to check payment status');
+      throw wrapProviderError(error, 'Failed to check payment status', 'phonepe');
     }
   }
 
@@ -361,14 +368,16 @@ export class PhonePeAdapter implements IPSPAdapter {
     });
 
     try {
-      const payload = {
+      const payload: Record<string, unknown> = {
         merchantId: this.credentials.merchantId,
-        merchantUserId: `MUID_REFUND`,
+        merchantUserId: 'MUID_REFUND',
         originalTransactionId: request.originalOrderId,
         merchantTransactionId: request.refundId,
         amount: request.amount,
-        callbackUrl: '',
       };
+      if (request.callbackUrl) {
+        payload['callbackUrl'] = request.callbackUrl;
+      }
 
       const payloadJson = JSON.stringify(payload);
       const base64Payload = Buffer.from(payloadJson).toString('base64');
@@ -408,7 +417,7 @@ export class PhonePeAdapter implements IPSPAdapter {
       };
     } catch (error) {
       if (error instanceof RefundError) throw error;
-      const wrapped = this.wrapError(error, 'Failed to initiate refund');
+      const wrapped = wrapProviderError(error, 'Failed to initiate refund', 'phonepe');
       throw new RefundError(wrapped.message, { provider: 'phonepe', cause: error });
     }
   }
@@ -437,7 +446,9 @@ export class PhonePeAdapter implements IPSPAdapter {
       case 'PAYMENT_DECLINED':
       case 'TIMED_OUT':
       case 'USER_CANCELLED':
-      case 'BAD_REQUEST': return 'FAILED';
+      case 'BAD_REQUEST':
+      case 'AUTHORIZATION_FAILED':
+      case 'TRANSACTION_NOT_FOUND': return 'FAILED';
       case 'PAYMENT_PENDING': return 'PENDING';
       default: return 'PENDING';
     }
@@ -447,7 +458,9 @@ export class PhonePeAdapter implements IPSPAdapter {
     switch (code) {
       case 'PAYMENT_SUCCESS': return 'SUCCESS';
       case 'PAYMENT_ERROR':
-      case 'PAYMENT_CANCELLED': return 'FAILED';
+      case 'PAYMENT_CANCELLED':
+      case 'PAYMENT_DECLINED':
+      case 'TIMED_OUT': return 'FAILED';
       default: return 'PENDING';
     }
   }
@@ -456,13 +469,6 @@ export class PhonePeAdapter implements IPSPAdapter {
     if (type?.toUpperCase() === 'UPI') return 'upi';
     if (type?.toUpperCase() === 'WALLET') return 'wallet';
     return 'unknown';
-  }
-
-  private wrapError(error: unknown, message: string): Error {
-    if (error instanceof Error && (error.message.includes('ECONNREFUSED') || error.message.includes('ETIMEDOUT') || error.message.includes('fetch'))) {
-      return new NetworkError(`${message}: ${error.message}`, { provider: 'phonepe', cause: error });
-    }
-    return new PaymentError(`${message}: ${(error as Error)?.message ?? 'unknown'}`, { provider: 'phonepe', cause: error });
   }
 }
 

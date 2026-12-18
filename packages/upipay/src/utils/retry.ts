@@ -50,7 +50,8 @@ export interface RetryOptions {
  * ```
  */
 export async function withRetry<T>(fn: () => Promise<T>, options: RetryOptions = {}): Promise<T> {
-  const { maxAttempts = 3, baseDelayMs = 1000 } = options;
+  const maxAttempts = Math.max(1, Number.isFinite(options.maxAttempts) ? Math.floor(options.maxAttempts!) : 3);
+  const baseDelayMs = Math.max(0, Number.isFinite(options.baseDelayMs) ? options.baseDelayMs! : 1000);
 
   let attempt = 0;
 

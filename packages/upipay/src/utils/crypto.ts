@@ -174,13 +174,16 @@ export function stableStringify(obj: unknown): string {
   if (obj === null || obj === undefined) return JSON.stringify(obj);
   if (typeof obj !== 'object') return JSON.stringify(obj);
   if (Array.isArray(obj)) {
-    return '[' + obj.map(item => stableStringify(item)).join(',') + ']';
+    return '[' + obj.map(item => (item === undefined || typeof item === 'function' || typeof item === 'symbol' ? 'null' : stableStringify(item))).join(',') + ']';
   }
   const sortedKeys = Object.keys(obj as Record<string, unknown>).sort();
-  const parts = sortedKeys.map(key => {
+  const parts: string[] = [];
+  for (const key of sortedKeys) {
     const val = (obj as Record<string, unknown>)[key];
-    return JSON.stringify(key) + ':' + stableStringify(val);
-  });
+    // Omit undefined/function/symbol object properties to match JSON.stringify semantics
+    if (val === undefined || typeof val === 'function' || typeof val === 'symbol') continue;
+    parts.push(JSON.stringify(key) + ':' + stableStringify(val));
+  }
   return '{' + parts.join(',') + '}';
 }
 

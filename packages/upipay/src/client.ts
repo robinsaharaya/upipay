@@ -24,7 +24,7 @@ import type {
   RefundResponse,
 } from './types.js';
 import { InvalidConfigError } from './errors.js';
-import { validateConfig, validatePaymentRequest, validateOrderId } from './utils/validation.js';
+import { validateConfig, validatePaymentRequest, validateRefundRequest, validateOrderId } from './utils/validation.js';
 import { Logger } from './utils/logger.js';
 import { PhonePeAdapter } from './adapters/phonepe.js';
 import { PaytmAdapter } from './adapters/paytm.js';
@@ -215,6 +215,7 @@ export class UPIPay {
         `The ${this.config.provider} adapter does not expose a refund API in the current configuration.`,
       );
     }
+    validateRefundRequest(request, this.config.environment);
     return this.adapter.createRefund(request);
   }
 

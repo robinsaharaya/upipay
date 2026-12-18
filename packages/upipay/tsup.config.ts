@@ -4,11 +4,12 @@ export default defineConfig([
   {
     entry: ['src/index.ts'],
     format: ['esm', 'cjs'],
-    dts: true,
+    dts: { resolve: ['@upipay/qr'] },
     sourcemap: true,
     clean: true,
     splitting: false,
     treeshake: true,
+    noExternal: ['@upipay/qr'],
     outDir: 'dist',
   },
   {
@@ -19,10 +20,11 @@ export default defineConfig([
       'utils/index': 'src/utils/index.ts',
     },
     format: ['esm', 'cjs'],
-    dts: true,
+    dts: { resolve: ['@upipay/qr'] },
     sourcemap: true,
     splitting: false,
     treeshake: true,
+    noExternal: ['@upipay/qr'],
     outDir: 'dist',
   },
 ]);

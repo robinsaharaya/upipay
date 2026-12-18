@@ -74,78 +74,10 @@ export interface UPIPayOptions {
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
 // ============================================================================
-// UPI QR Code Types
+// UPI QR Code Types (re-exported from @upipay/qr)
 // ============================================================================
 
-/**
- * Request to generate a UPI QR code.
- */
-export interface UPIQRRequest {
-  /** Your UPI VPA / Virtual Payment Address (e.g., 'yourbusiness@ybl') */
-  vpa: string;
-
-  /** Business/Merchant display name */
-  name: string;
-
-  /** Amount in rupees (e.g., 500.00 for ₹500) */
-  amount: number;
-
-  /** Your unique order/transaction reference ID */
-  orderId: string;
-
-  /** Optional transaction note shown in UPI app */
-  note?: string;
-
-  /**
-   * QR amount mode.
-   * - `'fixed'` (default): Amount is locked — user CANNOT change it (sets NPCI `mode=04`)
-   * - `'open'`: Amount is editable — user can change the amount in their UPI app
-   *
-   * Use `'fixed'` for invoices, e-commerce, and any scenario where the exact
-   * amount must be paid — not even 1 paisa less or more.
-   */
-  mode?: 'fixed' | 'open';
-
-  /** Optional Merchant Category Code (4-digit MCC as per NPCI/ISO 18245) */
-  mc?: string;
-}
-
-/**
- * Generated UPI QR code response.
- */
-export interface UPIQRResponse {
-  /** The UPI URI string (upi://pay?pa=...&pn=...&am=...&tr=...) */
-  upiUri: string;
-
-  /** Base64-encoded PNG image of the QR code */
-  qrImage: string;
-
-  /** The order ID passed in the request */
-  orderId: string;
-
-  /** Amount in rupees */
-  amount: number;
-}
-
-/**
- * UPI deep link / intent for mobile apps.
- */
-export interface UPIIntentLink {
-  /** Generic UPI intent URI (opens any UPI app) */
-  generic: string;
-
-  /** PhonePe-specific deep link */
-  phonepe: string;
-
-  /** Google Pay deep link */
-  gpay: string;
-
-  /** Paytm deep link */
-  paytm: string;
-
-  /** BHIM app deep link */
-  bhim: string;
-}
+export type { UPIQRRequest, UPIQRResponse, UPIIntentLink } from '@upipay/qr';
 
 // ============================================================================
 // Payment Request / Response Types
@@ -179,9 +111,9 @@ export interface CreatePaymentRequest {
 
   /**
    * Caller-supplied idempotency token for the payment creation request.
-   * When provided, the PSP will return the same response for duplicate
-   * calls carrying the same token, preventing double-session creation
-   * on network retries. Use `randomUUID()` or a stable hash of your order ID.
+   * When provided on PhonePe, forwarded as `X-IDEMPOTENCY-KEY` so retries
+   * do not create duplicate payment sessions. Paytm deduplicates payment
+   * initiation requests by `orderId`.
    */
   idempotencyKey?: string;
 
@@ -360,7 +292,7 @@ export interface CreateRefundRequest {
   /**
    * The PSP's internal transaction ID for the original payment.
    *
-   * **Required for Paytm refunds.** Paytm's `/v3/order/refund` endpoint
+   * **Required for Paytm refunds.** Paytm's `/refund/apply` endpoint
    * uses `txnId` to identify the transaction — this is the value returned
    * in `PaymentStatusResponse.transactionId` or `WebhookEvent.transactionId`,
    * not the merchant's `orderId`.
@@ -375,6 +307,12 @@ export interface CreateRefundRequest {
    * Surfaced in the PSP settlement report and merchant dashboard.
    */
   reason?: string;
+
+  /**
+   * Optional server-to-server callback URL for PhonePe refund status webhooks.
+   * Must use HTTPS in production.
+   */
+  callbackUrl?: string;
 }
 
 /**

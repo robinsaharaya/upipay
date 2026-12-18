@@ -1,0 +1,60 @@
+{
+  "name": "@upipay/qr",
+  "version": "1.0.0",
+  "description": "Zero-credential, browser-safe NPCI-compliant UPI QR code, URI, and deep-link generator for Node.js, React, Vue, Svelte, and the browser.",
+  "author": "Robin Saharaya <robinsaharaya@gmail.com> (https://github.com/robinsaharaya)",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit",
+    "clean": "rm -rf dist"
+  },
+  "keywords": [
+    "upi",
+    "upi-qr",
+    "upi-qr-code",
+    "upi-intent",
+    "upi-deep-link",
+    "npci",
+    "gpay",
+    "phonepe",
+    "paytm",
+    "bhim",
+    "typescript"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@types/qrcode": "^1.5.5"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/robinsaharaya/upipay.git",
+    "directory": "packages/qr"
+  },
+  "homepage": "https://github.com/robinsaharaya/upipay/tree/main/packages/qr#readme",
+  "bugs": {
+    "url": "https://github.com/robinsaharaya/upipay/issues"
+  }
+}

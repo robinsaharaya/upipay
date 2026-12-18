@@ -3,8 +3,7 @@
 // ============================================================================
 
 import { describe, it, expect } from 'vitest';
-import { buildUPIUri, buildIntentLinks, generateUPIQR } from '../src/upi/qr';
-import { InvalidConfigError } from '../src/errors';
+import { buildUPIUri, buildIntentLinks, generateUPIQR, generateUPIQRSvg, generateUPIQRBuffer, InvalidConfigError } from '../src/index';
 
 describe('buildUPIUri', () => {
   it('should generate a valid NPCI UPI URI', () => {
@@ -198,5 +197,42 @@ describe('Fixed-Amount QR Mode', () => {
 
     expect(result.upiUri).toContain('mode=04');
     expect(result.qrImage).toContain('data:image/png;base64,');
+  });
+});
+
+// ─── Validation & Edge Cases ───────────────────────────────────────────
+
+describe('QR validation & deep-link hardening', () => {
+  it('buildUPIUri validates input (rejects invalid VPA, NaN/Infinity amount, invalid mc/mode)', () => {
+    expect(() => buildUPIUri({ vpa: 'bad-vpa', name: 'Biz', amount: 100, orderId: 'o1' })).toThrow(InvalidConfigError);
+    expect(() => buildUPIUri({ vpa: 'biz..name@ybl', name: 'Biz', amount: 100, orderId: 'o1' })).toThrow(InvalidConfigError);
+    expect(() => buildUPIUri({ vpa: 'biz@ybl', name: 'Biz', amount: NaN, orderId: 'o1' })).toThrow(InvalidConfigError);
+    expect(() => buildUPIUri({ vpa: 'biz@ybl', name: 'Biz', amount: Infinity, orderId: 'o1' })).toThrow(InvalidConfigError);
+    expect(() => buildUPIUri({ vpa: 'biz@ybl', name: 'Biz', amount: 100, orderId: 'o1', mc: '541' })).toThrow(InvalidConfigError);
+    expect(() => buildUPIUri({ vpa: 'biz@ybl', name: 'Biz', amount: 100, orderId: 'o1', mc: 'ABCD' })).toThrow(InvalidConfigError);
+    expect(() => buildUPIUri({ vpa: 'biz@ybl', name: 'Biz', amount: 100, orderId: 'o1', mode: 'auto' as any })).toThrow(InvalidConfigError);
+  });
+
+  it('buildIntentLinks includes gpayApp (gpay://) and androidIntent', () => {
+    const links = buildIntentLinks('upi://pay?pa=biz@ybl&am=500.00&tr=ord_1&cu=INR');
+    expect(links.gpay).toBe('tez://upi/pay?pa=biz@ybl&am=500.00&tr=ord_1&cu=INR');
+    expect(links.gpayApp).toBe('gpay://upi/pay?pa=biz@ybl&am=500.00&tr=ord_1&cu=INR');
+    expect(links.androidIntent).toBe('intent://pay?pa=biz@ybl&am=500.00&tr=ord_1&cu=INR#Intent;scheme=upi;end');
+  });
+
+  it('buildIntentLinks handles uppercase scheme and rejects invalid URIs', () => {
+    const links = buildIntentLinks('UPI://PAY?pa=biz@ybl&am=10.00');
+    expect(links.phonepe).toBe('phonepe://pay?pa=biz@ybl&am=10.00');
+    expect(() => buildIntentLinks('https://example.com')).toThrow(InvalidConfigError);
+    expect(() => buildIntentLinks('upi://pay?')).toThrow(InvalidConfigError);
+    expect(() => buildIntentLinks('' as string)).toThrow(InvalidConfigError);
+  });
+
+  it('generateUPIQRSvg and generateUPIQRBuffer return SVG string and PNG Buffer', async () => {
+    const svg = await generateUPIQRSvg({ vpa: 'biz@ybl', name: 'Biz', amount: 100, orderId: 'svg_1' });
+    expect(svg).toContain('<svg');
+    const buf = await generateUPIQRBuffer({ vpa: 'biz@ybl', name: 'Biz', amount: 100, orderId: 'buf_1' });
+    expect(Buffer.isBuffer(buf)).toBe(true);
+    expect(buf.length).toBeGreaterThan(100);
   });
 });
